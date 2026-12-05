@@ -106,6 +106,7 @@ html, body {
 
 /* Dashboard progress bar + per-book flashcard stats */
 .progress-track {
+  display: block;
   width: 100%;
   height: 5px;
   margin-top: 0.4rem;
@@ -114,6 +115,7 @@ html, body {
   overflow: hidden;
 }
 .progress-fill {
+  display: block;
   height: 100%;
   border-radius: 999px;
   background: var(--accent);
