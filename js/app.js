@@ -763,7 +763,11 @@ window.addEventListener('offline', () => { if (sync) sync.setOnline(false); });
 // Text hygiene landed after v2 shipped: documents stored with leaked
 // matched-content tags migrate to sanitized content-addressed ids here,
 // highlights and bookmarks moving with them (see migrateSanitizedDocs).
-storage.migrateSanitizedDocs(sanitizeExtractedText);
+const migrated = storage.migrateSanitizedDocs(sanitizeExtractedText);
+if (migrated.length) {
+  console.info(`[lectura] migrated ${migrated.length} document(s) to sanitized ids:`,
+    migrated.map((m) => m.oldId.slice(0, 8) + '… → ' + m.newId.slice(0, 8) + '…').join(', '));
+}
 
 updateAuthButton();
 if (storage.listDocs().length) showHome();
