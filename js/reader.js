@@ -11,10 +11,11 @@
 import { tokenize, normalizeWord } from './tokenizer.js';
 import { lemmatize } from './lemmatizer.js';
 import { identifyForm, fullTable, extractStem } from './conjugations/engine.js';
-import { createDictionary, tooltipText } from './api/dictionary.js';
+import { createDictionary, tooltipParts } from './api/dictionary.js';
 import { createTranslator } from './api/translate.js';
 import { attachTooltip } from './tooltip.js';
 import { defaultSettings } from './storage.js';
+import { genderOf } from './data/gender.js';
 
 export function createReader({
   contentEl,
@@ -121,7 +122,27 @@ export function createReader({
 
   function paintTooltip(word, result, verbInfo) {
     const entry = result.status === 'ok' ? result.entry : null;
-    tooltipEl.textContent = tooltipText({ word, entry, verbInfo });
+    // Gender colors nouns only, keyed on the lemma (inflected plurals and
+    // adjective forms resolve through the lemmatizer).
+    const lemma = verbInfo?.lemma || lemmatize(word)[0] || word;
+    const parts = tooltipParts({ word, entry, verbInfo, gender: genderOf(lemma) });
+    tooltipEl.classList.remove('gender-f', 'gender-m');
+    if (parts.plain) {
+      tooltipEl.textContent = parts.main;
+    } else {
+      tooltipEl.textContent = '';
+      const main = document.createElement('span');
+      main.className = 'tooltip-word';
+      main.textContent = parts.main;
+      tooltipEl.appendChild(main);
+      if (parts.pos) {
+        const pos = document.createElement('span');
+        pos.className = 'tooltip-pos';
+        pos.textContent = parts.pos;
+        tooltipEl.appendChild(pos);
+      }
+      if (parts.gender) tooltipEl.classList.add(`gender-${parts.gender}`);
+    }
     tooltipEl.classList.add('visible');
   }
 

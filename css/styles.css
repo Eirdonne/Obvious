@@ -8,6 +8,9 @@
   --accent: #8b1a1a;        /* dark red — roots, highlights */
   --accent-soft: #8b1a1a22;
   --border: #e2d5bd;
+  /* Tooltip gender colors — meaning cell only; POS stays default ink. */
+  --gender-f: #8b1a1a;      /* dark red — known-feminine nouns */
+  --gender-m: #1f3a5f;      /* dark navy — known-masculine nouns */
   --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', serif;
   --sans: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   /* Reader-scoped tokens — the customization panel writes these on #content. */
@@ -191,6 +194,16 @@ html, body {
   pointer-events: none;
 }
 #tooltip.visible { display: block; }
+/* Structured cells: English meaning + plain-text POS abbreviation. */
+#tooltip .tooltip-word { color: inherit; }
+#tooltip .tooltip-pos {
+  margin-left: 0.5em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+/* Gender colors land on the meaning cell only. */
+#tooltip.gender-f .tooltip-word { color: var(--gender-f); }
+#tooltip.gender-m .tooltip-word { color: var(--gender-m); }
 
 /* -------------------------------------------------------------- sidebar */
 
