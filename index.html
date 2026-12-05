@@ -13,7 +13,7 @@
 </head>
 <body>
   <header id="topbar">
-    <span class="wordmark">Lectura</span>
+    <button id="home-btn" class="home-btn" title="Home — your documents" aria-label="Home">⌂</button>
     <div class="import-controls">
       <button id="back-btn" class="btn" hidden>← Home</button>
       <label class="btn" for="pdf-input">Import PDF</label>
@@ -97,6 +97,17 @@
       <button id="fc-reset" class="btn fc-reset">Unknown all words</button>
     </div>
   </section>
+
+  <!-- Bookmark island: left edge strip reveals it on hover or focus;
+       hidden state never blocks reader interaction. -->
+  <div id="island-zone" hidden aria-hidden="true"></div>
+  <nav id="island" hidden aria-label="Named bookmarks">
+    <div class="island-head">
+      <span class="island-title">Bookmarks</span>
+      <button id="island-add" class="btn island-add" title="Bookmark this page">＋</button>
+    </div>
+    <div id="island-list"></div>
+  </nav>
 
   <div id="progress" hidden>
     <span id="progress-text"></span>

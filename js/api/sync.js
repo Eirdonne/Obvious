@@ -53,9 +53,18 @@ export function createSync({ storage, supabase = null, now = () => Date.now() } 
     switch (table) {
       case 'bookmarks': {
         // Bookmarks are per-doc; the registry lists the docs we know of.
+        // Named bookmarks ride the same row as an additive `named` field
+        // (D7) — v2 clients ignore it. When no resume bookmark exists yet,
+        // page stays null so the cloud apply never fabricates one.
         return storage.listDocs().flatMap((d) => {
           const bm = storage.getBookmark(d.id);
-          return bm ? [{ key: d.id, data: bm, updatedAt: bm.updatedAt }] : [];
+          const named = storage.getNamedBookmarks(d.id);
+          if (!bm && !named.length) return [];
+          const base = bm ?? { page: null, scroll: null, updatedAt: 0 };
+          const namedAt = Math.max(0, ...named.map((b) => b.updatedAt ?? 0));
+          const data = { page: base.page, scroll: base.scroll };
+          if (named.length) data.named = named;
+          return [{ key: d.id, data, updatedAt: Math.max(base.updatedAt, namedAt) }];
         });
       }
       case 'highlights': {
@@ -87,7 +96,14 @@ export function createSync({ storage, supabase = null, now = () => Date.now() } 
     if (local && (local.updatedAt ?? 0) >= (row.updatedAt ?? 0)) return false; // local authoritative
     switch (table) {
       case 'bookmarks':
-        storage.saveBookmark(row.key, { page: row.data.page, scroll: row.data.scroll }, row.updatedAt);
+        // Only apply a real resume position — a named-bookmarks-only row
+        // (page null) must not fabricate one on this device.
+        if (typeof row.data?.page === 'number') {
+          storage.saveBookmark(row.key, { page: row.data.page, scroll: row.data.scroll }, row.updatedAt);
+        }
+        if (Array.isArray(row.data?.named)) {
+          storage.saveNamedBookmarks(row.key, row.data.named);
+        }
         break;
       case 'highlights':
         storage.saveHighlights(row.key, row.data, row.updatedAt);

@@ -11,6 +11,7 @@ import { createStorage, memoryStorage } from './storage.js';
 import { readSyncConfig } from './api/sync.js';
 import { panelToggle, anyPanelOpen } from './panels.js';
 import { deckFrom, statsFor } from './flashcards.js';
+import { progressFraction, statsForDoc, bookmarksByPage } from './dashboard.js';
 
 const contentEl = document.getElementById('content');
 const tooltipEl = document.getElementById('tooltip');
@@ -48,12 +49,25 @@ const reader = createReader({ contentEl, tooltipEl, sidebarEl, translationEl, st
 
 function showEl(el, show) { el.hidden = !show; }
 
+const islandZone = document.getElementById('island-zone');
+const islandEl = document.getElementById('island');
+
+/** The island only makes sense with a document open — the reader view
+ *  shows the hover zone; every other view hides both. */
+function setIslandVisible(visible) {
+  islandZone.hidden = !visible;
+  islandEl.hidden = !visible;
+  if (!visible) islandEl.classList.remove('open');
+  else renderIsland();
+}
+
 // ------------------------------------------------------------------ home
 
 function showHome() {
   showEl(homeEl, true);
   showEl(contentEl, false);
   showEl(emptyEl, false);
+  setIslandVisible(false);
   renderHomeList();
 }
 
@@ -61,12 +75,14 @@ function showEmpty() {
   showEl(homeEl, false);
   showEl(emptyEl, true);
   showEl(contentEl, false);
+  setIslandVisible(false);
 }
 
 function showReader() {
   showEl(homeEl, false);
   showEl(emptyEl, false);
   showEl(contentEl, true);
+  setIslandVisible(true);
 }
 
 function renderHomeList() {
@@ -79,16 +95,26 @@ function renderHomeList() {
     homeListEl.appendChild(p);
     return;
   }
+  const allWords = storage.getSavedWords();
   for (const doc of docs) {
     const row = document.createElement('div');
     row.className = 'home-row';
 
     const open = document.createElement('button');
     open.className = 'home-open';
-    open.innerHTML = `<strong></strong><span class="home-meta"></span>`;
+    open.innerHTML = `<strong></strong><span class="home-meta"></span>` +
+      `<span class="progress-track"><span class="progress-fill"></span></span>` +
+      `<span class="fc-stats"></span>`;
     open.querySelector('strong').textContent = doc.title;
     open.querySelector('.home-meta').textContent =
       `page ${doc.lastPage} of ${doc.pages} · saved ${new Date(doc.lastOpenedAt).toLocaleDateString()}`;
+    // Per-book reading progress (registry: lastPage / pages).
+    open.querySelector('.progress-fill').style.width =
+      `${Math.round(progressFraction(doc.lastPage, doc.pages) * 100)}%`;
+    // Per-book flashcard stats (grades on saved words from this doc).
+    const s = statsFor(statsForDoc(allWords, doc.id));
+    open.querySelector('.fc-stats').textContent =
+      `${s.toReview} to review · ${s.known} known`;
     open.addEventListener('click', () => openDoc(doc.id, { resume: false }));
     row.appendChild(open);
 
@@ -236,7 +262,7 @@ pasteConfirm.addEventListener('click', () => {
 
 // ------------------------------------------------------- back / home nav
 
-backBtn.addEventListener('click', () => {
+function goHome() {
   // Bookmark the position before leaving.
   if (reader.hasDocument() && reader.getDocId()) {
     const pos = reader.position();
@@ -244,8 +270,13 @@ backBtn.addEventListener('click', () => {
     storage.touchDoc(reader.getDocId(), { lastPage: pos.page });
     mirror('bookmarks', reader.getDocId());
   }
-  showHome();
-});
+  if (storage.listDocs().length) showHome();
+  else showEmpty();
+}
+
+// The back button and the home icon share one exit path.
+backBtn.addEventListener('click', goHome);
+document.getElementById('home-btn').addEventListener('click', goHome);
 
 // ------------------------------------------------------ panels (settings + words)
 
@@ -335,6 +366,7 @@ function openFlashcards() {
   showEl(homeEl, false);
   showEl(emptyEl, false);
   showEl(contentEl, false);
+  setIslandVisible(false);
   renderFlashcards();
 }
 
@@ -494,6 +526,81 @@ function renderFlashcards() {
   box.addEventListener('click', () => box.classList.toggle('flipped'));
   fcStackEl.appendChild(box);
 }
+
+// --------------------------------------------------------- bookmark island
+
+// Left-anchored bar holding the doc's named bookmarks. Reveals on pointer
+// hover over the left edge strip (or on focus, for keyboard parity) and
+// hides on pointer-leave. The auto-resume bookmark stays a separate,
+// unlisted control (D3).
+const islandListEl = document.getElementById('island-list');
+
+function renderIsland() {
+  islandListEl.textContent = '';
+  const docId = reader.getDocId?.();
+  if (!docId) return;
+  const list = bookmarksByPage(storage.getNamedBookmarks(docId));
+  if (!list.length) {
+    const p = document.createElement('p');
+    p.className = 'island-empty';
+    p.textContent = 'No bookmarks yet.';
+    islandListEl.appendChild(p);
+    return;
+  }
+  for (const bm of list) {
+    const row = document.createElement('div');
+    row.className = 'island-row';
+
+    // Icon click renames.
+    const icon = document.createElement('button');
+    icon.className = 'island-icon';
+    icon.textContent = '🔖';
+    icon.title = 'Rename bookmark';
+    icon.addEventListener('click', () => {
+      const name = prompt('Rename bookmark', bm.name);
+      if (name === null) return;
+      storage.renameNamedBookmark(docId, bm.id, name);
+      mirror('bookmarks', docId);
+      renderIsland();
+    });
+
+    // Row click jumps.
+    const jump = document.createElement('button');
+    jump.className = 'island-jump';
+    jump.textContent = bm.name;
+    jump.title = `Jump to ${bm.name}`;
+    jump.addEventListener('click', () => {
+      reader.restorePosition({ page: bm.page, scroll: bm.scroll });
+      islandEl.classList.remove('open');
+    });
+
+    const page = document.createElement('span');
+    page.className = 'island-page';
+    page.textContent = `p. ${bm.page}`;
+
+    row.append(icon, jump, page);
+    islandListEl.appendChild(row);
+  }
+}
+
+document.getElementById('island-add').addEventListener('click', () => {
+  const docId = reader.getDocId?.();
+  if (!docId) return;
+  const pos = reader.position();
+  const name = prompt('Bookmark name', `Page ${pos.page}`);
+  if (name === null) return;
+  storage.addNamedBookmark(docId, { name, page: pos.page, scroll: pos.scroll });
+  mirror('bookmarks', docId);
+  renderIsland();
+});
+
+islandZone.addEventListener('pointerenter', () => islandEl.classList.add('open'));
+islandEl.addEventListener('pointerleave', () => islandEl.classList.remove('open'));
+// Keyboard parity: focus reveals, focus-out hides.
+islandEl.addEventListener('focusin', () => islandEl.classList.add('open'));
+islandEl.addEventListener('focusout', (e) => {
+  if (!islandEl.contains(e.relatedTarget)) islandEl.classList.remove('open');
+});
 
 // ------------------------------------------------------------- saved words panel
 

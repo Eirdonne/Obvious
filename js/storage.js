@@ -157,6 +157,40 @@ export function createStorage(storageImpl) {
     setJSON(KEY_DOCS, listDocs().filter((d) => d.id !== id));
   }
 
+  // ------------------------------------------------- named bookmarks (D3)
+
+  /** @returns {Array<{id, name, page, scroll, createdAt, updatedAt}>} */
+  function getNamedBookmarks(docId) {
+    return getJSON(KEY_BOOKMARKS_NAMED(docId), []);
+  }
+
+  function addNamedBookmark(docId, { name, page, scroll }, nowMs = Date.now()) {
+    const list = getNamedBookmarks(docId);
+    list.push({
+      id: `bm-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name: String(name ?? '').trim() || `Page ${page ?? 1}`,
+      page: page ?? 1,
+      scroll: scroll ?? 0,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    });
+    return setJSON(KEY_BOOKMARKS_NAMED(docId), list) && list;
+  }
+
+  function renameNamedBookmark(docId, id, name, nowMs = Date.now()) {
+    const list = getNamedBookmarks(docId);
+    const row = list.find((b) => b.id === id);
+    if (!row) return false;
+    row.name = String(name ?? '').trim() || row.name;
+    row.updatedAt = nowMs;
+    return setJSON(KEY_BOOKMARKS_NAMED(docId), list) && list;
+  }
+
+  /** Whole-list replace (cloud row apply). Rows already carry updatedAt. */
+  function saveNamedBookmarks(docId, list) {
+    return setJSON(KEY_BOOKMARKS_NAMED(docId), list) && list;
+  }
+
   // ---------------------------------------------------- sanitize migration
 
   /**
@@ -368,6 +402,10 @@ export function createStorage(storageImpl) {
     removeSavedWord,
     setWordGrade,
     resetAllGrades,
+    getNamedBookmarks,
+    addNamedBookmark,
+    renameNamedBookmark,
+    saveNamedBookmarks,
     getSettings,
     saveSettings,
     // exposed for the sync layer and tests
