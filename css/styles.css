@@ -341,6 +341,7 @@ html, body {
 
 /* The hidden attribute must win over any display rule below. */
 [hidden] { display: none !important; }
+.hidden { display: none !important; }
 
 #progress {
   position: fixed;

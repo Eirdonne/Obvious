@@ -289,8 +289,11 @@ export function createReader({
 
   function renderTranslationColumn() {
     if (!translationEl) return;
+    // The column exists in the DOM only when the setting is on.
+    translationEl.hidden = !settings.translationColumn;
     translationEl.textContent = '';
     translationQueue = [];
+    if (!settings.translationColumn) return;
     paragraphs.forEach((para, i) => {
       const p = document.createElement('p');
       p.className = 'translation-para untranslated';

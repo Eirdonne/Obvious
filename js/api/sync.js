@@ -27,9 +27,11 @@ export const SYNC_TABLES = {
  * @returns {{url: string, anonKey: string}|null} null when unconfigured
  */
 export function readSyncConfig({ windowConfig = globalThis.__LECTURA_CONFIG__, env = globalThis.process?.env } = {}) {
-  const url = windowConfig?.SUPABASE_URL || env?.SUPABASE_URL || '';
+  let url = windowConfig?.SUPABASE_URL || env?.SUPABASE_URL || '';
   const anonKey = windowConfig?.SUPABASE_ANON_KEY || env?.SUPABASE_ANON_KEY || '';
   if (!url || !anonKey) return null;
+  // Accept both project-root and REST-path forms; supabase-js wants the root.
+  url = url.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
   return { url, anonKey };
 }
 

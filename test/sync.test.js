@@ -54,6 +54,17 @@ test('readSyncConfig reads from window config or env, never literals', () => {
   );
 });
 
+test('readSyncConfig normalizes REST-path URLs to the project root', () => {
+  assert.deepEqual(
+    readSyncConfig({ windowConfig: { SUPABASE_URL: 'https://x.supabase.co/rest/v1/', SUPABASE_ANON_KEY: 'k' }, env: {} }),
+    { url: 'https://x.supabase.co', anonKey: 'k' },
+  );
+  assert.deepEqual(
+    readSyncConfig({ windowConfig: { SUPABASE_URL: 'https://x.supabase.co/rest/v1', SUPABASE_ANON_KEY: 'k' }, env: {} }),
+    { url: 'https://x.supabase.co', anonKey: 'k' },
+  );
+});
+
 test('missing config disables sync; app data stays local', async () => {
   const { storage } = setup();
   const sync = createSync({ storage, supabase: null });
