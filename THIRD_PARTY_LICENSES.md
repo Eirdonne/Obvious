@@ -60,3 +60,21 @@ https://creativecommons.org/licenses/by-nc-sa/3.0/.
 - **Noncommercial use only.** If this app is ever distributed commercially,
   this table must be replaced with a CC BY-SA-licensed verb dataset — it is
   a single data file, not an architectural dependency.
+
+## Related-words dataset (`js/data/related-words.js`)
+
+The bundled related-words dataset (synonyms, antonyms, compounds,
+derivations and related terms) is derived at build time from the
+**Spanish Wiktionary** (https://es.wiktionary.org), licensed
+**Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)** —
+https://creativecommons.org/licenses/by-sa/4.0/.
+
+- Harvested from inline relation templates in the Spanish-language block
+  of each entry via the MediaWiki action API; the derivation script
+  (`scripts/build-datasets.py`) runs in the build sandbox and is not
+  shipped as runtime code.
+- Modification notice: dataset entries are excerpts (capped lists of
+  related lemmas), not whole articles.
+- The noun gender lexicon (`js/data/gender.js`) is a hand-curated seed of
+  the same kind of headword-template data; regenerate or extend it from
+  the same source under the same license.

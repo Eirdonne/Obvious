@@ -323,6 +323,38 @@ html, body {
 .fc-grade.fc-known { border-color: #2e6b34; color: #2e6b34; }
 .fc-grade.fc-not-known { border-color: var(--accent); color: var(--accent); }
 
+/* Related words (sidebar) */
+.sidebar-related h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+.related-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+}
+.related-word {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-family: var(--serif);
+  color: var(--accent);
+  cursor: pointer;
+}
+.related-word:hover { text-decoration: underline; }
+.related-gloss {
+  flex: 1;
+  color: var(--ink-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.related-save { padding: 1px 8px; font-size: 12px; }
+
 /* -------------------------------------------------------------- sidebar */
 
 #sidebar {
