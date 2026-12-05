@@ -8,6 +8,9 @@
   --accent: #8b1a1a;        /* dark red — roots, highlights */
   --accent-soft: #8b1a1a22;
   --border: #e2d5bd;
+  /* Tooltip gender colors — meaning cell only; POS stays default ink. */
+  --gender-f: #8b1a1a;      /* dark red — known-feminine nouns */
+  --gender-m: #1f3a5f;      /* dark navy — known-masculine nouns */
   --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', serif;
   --sans: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   /* Reader-scoped tokens — the customization panel writes these on #content. */
@@ -37,12 +40,16 @@ html, body {
   background: var(--bg-panel);
 }
 
-.wordmark {
-  font-size: 1.3rem;
-  letter-spacing: 0.04em;
+.home-btn {
+  font-size: 1.25rem;
+  line-height: 1;
   color: var(--accent);
-  font-weight: 600;
+  background: none;
+  border: none;
+  padding: 0.15rem 0.5rem;
+  cursor: pointer;
 }
+.home-btn:hover { color: var(--ink); }
 
 .btn {
   font-family: var(--serif);
@@ -96,6 +103,97 @@ html, body {
 }
 .home-open:hover { background: var(--accent-soft); }
 .home-meta { font-size: 0.85rem; color: var(--ink-soft); }
+
+/* Dashboard progress bar + per-book flashcard stats */
+.progress-track {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 0.4rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.fc-stats { font-size: 0.8rem; color: var(--ink-soft); }
+
+/* Bookmark island — left-anchored, hover/focus-revealed.
+   z-index 22–24: below tooltip (50) and progress (40), in the overlay band. */
+#island-zone {
+  position: fixed;
+  left: 0;
+  top: 3.2rem;
+  bottom: 0;
+  width: 22px;
+  z-index: 22;
+}
+#island {
+  position: fixed;
+  left: 0;
+  top: 4rem;
+  max-height: 70vh;
+  overflow-y: auto;
+  z-index: 23;
+  min-width: 220px;
+  max-width: 300px;
+  padding: 10px 12px;
+  background: #fffdf8;
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 12px 12px 0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+  transform: translateX(-105%);
+  transition: transform 0.25s ease;
+}
+#island.open { transform: translateX(0); }
+.island-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.island-title {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.island-add { padding: 1px 9px; font-size: 0.9rem; }
+.island-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.island-icon {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 0.95rem;
+}
+.island-icon:hover { color: var(--ink); }
+.island-jump {
+  flex: 1;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font-family: var(--serif);
+  font-size: 0.9rem;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.island-jump:hover { text-decoration: underline; }
+.island-page { font-size: 0.75rem; color: var(--ink-soft); white-space: nowrap; }
+.island-empty { font-size: 0.85rem; color: var(--ink-soft); }
 .home-delete {
   background: none;
   border: none;
@@ -191,6 +289,166 @@ html, body {
   pointer-events: none;
 }
 #tooltip.visible { display: block; }
+/* Structured cells: English meaning + plain-text POS abbreviation. */
+#tooltip .tooltip-word { color: inherit; }
+#tooltip .tooltip-pos {
+  margin-left: 0.5em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+/* Gender colors land on the meaning cell only. */
+#tooltip.gender-f .tooltip-word { color: var(--gender-f); }
+#tooltip.gender-m .tooltip-word { color: var(--gender-m); }
+
+/* ----------------------------------------------------------- flashcards */
+
+#flashcards {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px;
+  overflow-y: auto;
+}
+.fc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 720px;
+}
+.fc-tabs { display: flex; gap: 8px; }
+.fc-tab.active { border-color: var(--accent); color: var(--accent); }
+.fc-reverse {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+}
+#fc-counter { color: var(--ink-soft); }
+#fc-stack {
+  width: 100%;
+  max-width: 720px;
+  flex: 1;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fc-card {
+  perspective: 1400px;
+  width: 100%;
+  max-width: 560px;
+  height: 260px;
+  cursor: pointer;
+}
+.fc-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.35s ease;
+}
+.fc-card.flipped .fc-card-inner { transform: rotateY(180deg); }
+.fc-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: #fffdf8;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+.fc-face-label {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.fc-face-text {
+  font-family: var(--serif);
+  font-size: 28px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.fc-face-hint { font-size: 13px; color: var(--ink-soft); }
+.fc-face.back { transform: rotateY(180deg); }
+#fc-list {
+  width: 100%;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #fffdf8;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.fc-row-word { font-family: var(--serif); font-size: 17px; }
+.fc-row-gloss { color: var(--ink-soft); flex: 1; overflow-wrap: anywhere; }
+.fc-badge {
+  font-size: 12px;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.fc-badge.known { color: #2e6b34; }
+.fc-badge.not_known { color: var(--accent); }
+.fc-badge.none { color: var(--ink-soft); }
+.fc-actions { display: flex; align-items: center; gap: 12px; }
+.fc-grade.fc-known { border-color: #2e6b34; color: #2e6b34; }
+.fc-grade.fc-not-known { border-color: var(--accent); color: var(--accent); }
+
+/* Related words (sidebar) */
+.sidebar-related h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+.related-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+}
+.related-word {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-family: var(--serif);
+  color: var(--accent);
+  cursor: pointer;
+}
+.related-word:hover { text-decoration: underline; }
+.related-gloss {
+  flex: 1;
+  color: var(--ink-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.related-save { padding: 1px 8px; font-size: 12px; }
 
 /* -------------------------------------------------------------- sidebar */
 

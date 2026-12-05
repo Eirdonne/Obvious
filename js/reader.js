@@ -11,10 +11,12 @@
 import { tokenize, normalizeWord } from './tokenizer.js';
 import { lemmatize } from './lemmatizer.js';
 import { identifyForm, fullTable, extractStem } from './conjugations/engine.js';
-import { createDictionary, tooltipText } from './api/dictionary.js';
+import { createDictionary, tooltipParts } from './api/dictionary.js';
 import { createTranslator } from './api/translate.js';
 import { attachTooltip } from './tooltip.js';
 import { defaultSettings } from './storage.js';
+import { genderOf } from './data/gender.js';
+import { relatedFor, shouldShowRelated } from './related.js';
 
 export function createReader({
   contentEl,
@@ -23,6 +25,7 @@ export function createReader({
   translationEl,
   onStatus,
   storage = null,
+  onLocalWrite = null, // (table, key) — fired after local writes so app.js can mirror them
 }) {
   const dict = createDictionary({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
   const translator = createTranslator({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
@@ -121,7 +124,27 @@ export function createReader({
 
   function paintTooltip(word, result, verbInfo) {
     const entry = result.status === 'ok' ? result.entry : null;
-    tooltipEl.textContent = tooltipText({ word, entry, verbInfo });
+    // Gender colors nouns only, keyed on the lemma (inflected plurals and
+    // adjective forms resolve through the lemmatizer).
+    const lemma = verbInfo?.lemma || lemmatize(word)[0] || word;
+    const parts = tooltipParts({ word, entry, verbInfo, gender: genderOf(lemma) });
+    tooltipEl.classList.remove('gender-f', 'gender-m');
+    if (parts.plain) {
+      tooltipEl.textContent = parts.main;
+    } else {
+      tooltipEl.textContent = '';
+      const main = document.createElement('span');
+      main.className = 'tooltip-word';
+      main.textContent = parts.main;
+      tooltipEl.appendChild(main);
+      if (parts.pos) {
+        const pos = document.createElement('span');
+        pos.className = 'tooltip-pos';
+        pos.textContent = parts.pos;
+        tooltipEl.appendChild(pos);
+      }
+      if (parts.gender) tooltipEl.classList.add(`gender-${parts.gender}`);
+    }
     tooltipEl.classList.add('visible');
   }
 
@@ -129,6 +152,10 @@ export function createReader({
 
   function openSidebar(span) {
     const word = normalizeWord(span.textContent);
+    if (word) openSidebarFor(word, span);
+  }
+
+  function openSidebarFor(word, span = null) {
     if (!word) return;
     const verbInfo = identifyForm(word);
     const lemma = verbInfo?.lemma || lemmatize(word)[0] || word;
@@ -196,17 +223,24 @@ export function createReader({
     });
     sidebarEl.appendChild(saveBtn);
 
-    // Highlight toggle for this word occurrence.
-    const hlBtn = document.createElement('button');
-    hlBtn.className = 'btn sidebar-highlight';
-    const pos = span.dataset.pos;
-    const isHl = highlights.has(pos);
-    hlBtn.textContent = isHl ? 'Remove highlight' : 'Highlight word';
-    hlBtn.addEventListener('click', () => {
-      toggleHighlight(span);
-      hlBtn.textContent = highlights.has(pos) ? 'Remove highlight' : 'Highlight word';
-    });
-    sidebarEl.appendChild(hlBtn);
+    // Highlight toggle for this word occurrence (word-loaded views without
+    // a source span — related-word navigation — skip it).
+    if (span) {
+      const hlBtn = document.createElement('button');
+      hlBtn.className = 'btn sidebar-highlight';
+      const pos = span.dataset.pos;
+      const isHl = highlights.has(pos);
+      hlBtn.textContent = isHl ? 'Remove highlight' : 'Highlight word';
+      hlBtn.addEventListener('click', () => {
+        toggleHighlight(span);
+        hlBtn.textContent = highlights.has(pos) ? 'Remove highlight' : 'Highlight word';
+      });
+      sidebarEl.appendChild(hlBtn);
+    }
+
+    // Related words (bundled dataset) — non-verbs only, hit-or-omit.
+    const related = shouldShowRelated(verbInfo, relatedFor(lemma));
+    if (related) renderRelated(sidebarEl, related);
 
     // Conjugation table for verbs.
     if (verbInfo) {
@@ -251,6 +285,53 @@ export function createReader({
     }
   }
 
+  /** Related-words section: each word shows its English gloss, loads on
+   *  click, and saves into saved words. */
+  function renderRelated(root, lemmas) {
+    const sec = document.createElement('div');
+    sec.className = 'sidebar-related';
+    const h = document.createElement('h3');
+    h.textContent = 'Related words';
+    sec.appendChild(h);
+    for (const rw of lemmas) {
+      const row = document.createElement('div');
+      row.className = 'related-row';
+
+      const wordBtn = document.createElement('button');
+      wordBtn.className = 'related-word';
+      wordBtn.textContent = rw;
+      wordBtn.title = `Open “${rw}” in the sidebar`;
+      wordBtn.addEventListener('click', () => openSidebarFor(rw));
+
+      const glossEl = document.createElement('span');
+      glossEl.className = 'related-gloss';
+      glossEl.textContent = '…';
+      let glossText = '';
+      dict.lookup(rw).then((result) => {
+        if (result.status === 'ok' && result.entry.found) {
+          glossText = result.entry.senses[0]?.definitions[0] ?? '';
+          glossEl.textContent = glossText;
+        } else {
+          glossEl.textContent = '';
+        }
+      });
+
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'btn related-save';
+      saveBtn.textContent = '★';
+      saveBtn.title = 'Save word';
+      saveBtn.addEventListener('click', () => {
+        saveWord({ word: rw, lemma: rw, gloss: glossText, docId });
+        saveBtn.textContent = '★ Saved';
+        saveBtn.disabled = true;
+      });
+
+      row.append(wordBtn, glossEl, saveBtn);
+      sec.appendChild(row);
+    }
+    root.appendChild(sec);
+  }
+
   function hideSidebar() {
     sidebarEl.classList.remove('open');
   }
@@ -275,11 +356,13 @@ export function createReader({
       pos,
       word: pos.split(':').pop(),
     })));
+    onLocalWrite?.('highlights', docId);
   }
 
   function saveWord({ word, lemma, gloss }) {
     if (!storage) return;
     storage.addSavedWord({ word, lemma, gloss, docId });
+    onLocalWrite?.('saved_words', 'all');
   }
 
   // ------------------------------------------------------- translation column

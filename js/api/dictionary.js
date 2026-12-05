@@ -194,3 +194,59 @@ export function tooltipText({ word, entry, verbInfo }) {
   }
   return `${word} · not in dictionary`;
 }
+
+// --------------------------------------------------- structured tooltip
+
+/** POS abbreviation map: full word → tooltip abbreviation. */
+export const POS_ABBREV = {
+  noun: 'n.',
+  verb: 'v.',
+  adjective: 'adj.',
+  adverb: 'adv.',
+};
+
+/** Abbreviate a POS string; unknown or empty POS passes through untouched. */
+export function abbreviatePos(pos) {
+  if (!pos) return '';
+  return POS_ABBREV[pos.toLowerCase()] ?? pos;
+}
+
+/**
+ * Structured tooltip content — pure, tested sibling of tooltipText.
+ * Returns { main, pos, gender, plain }:
+ *  main   — text for .tooltip-word (the English meaning; the lemma when
+ *           no gloss is available; the not-in-dictionary line when plain)
+ *  pos    — plain-text POS abbreviation for .tooltip-pos ('' hides it)
+ *  gender — 'f' | 'm' | null: colorization hint for .tooltip-word.
+ *           Only nouns colorize, and only when the bundled lexicon knows
+ *           the lemma; verbs and everything else never get a gender color.
+ *  plain  — true for the not-in-dictionary state: render as one default
+ *           string, no structured cells.
+ * @param {{word: string, entry: object|null, verbInfo: object|null, gender?: 'f'|'m'|null}} args
+ */
+export function tooltipParts({ word, entry, verbInfo, gender = null }) {
+  if (verbInfo && verbInfo.lemma) {
+    const gloss = entry && entry.found && entry.senses.length
+      ? (entry.senses[0].definitions[0] || '').slice(0, 80)
+      : '';
+    return {
+      main: gloss || verbInfo.lemma,
+      pos: verbInfo.tenseLabel ? `v. · ${verbInfo.tenseLabel}` : 'v.',
+      gender: null,
+      plain: false,
+    };
+  }
+  if (entry && entry.found && entry.senses.length) {
+    const s = entry.senses[0];
+    const posFull = (s.partOfSpeech || '').toLowerCase();
+    const gloss = (s.definitions[0] || '').slice(0, 80);
+    const isNoun = posFull === 'noun';
+    return {
+      main: gloss || word,
+      pos: abbreviatePos(posFull),
+      gender: isNoun && (gender === 'f' || gender === 'm') ? gender : null,
+      plain: false,
+    };
+  }
+  return { main: `${word} · not in dictionary`, pos: '', gender: null, plain: true };
+}
