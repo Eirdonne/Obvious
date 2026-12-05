@@ -1,0 +1,273 @@
+/**
+ * Storage — namespaced localStorage layer for documents, bookmarks,
+ * highlights, saved words and settings.
+ *
+ * Pure core with an injected Storage implementation (localStorage in the
+ * browser, a Map shim in tests). All keys live under the `lectura-`
+ * namespace. Writes are quota/private-mode safe: a failed write surfaces
+ * as a `false` return, never a throw.
+ *
+ * Document identity is content-addressed: a doc id is a hash of the
+ * extracted text plus an EXTRACTION_VERSION constant, so re-importing the
+ * same PDF matches its bookmark even if the filename differs. Bumping
+ * EXTRACTION_VERSION invalidates old ids (bookmarks are lost, never
+ * mismatched) when extraction behavior changes.
+ */
+
+export const EXTRACTION_VERSION = 2;
+
+const KEY_DOCS = 'lectura-docs';
+const KEY_DOC = (id) => `lectura-doc:${id}`;
+const KEY_BOOKMARK = (id) => `lectura-bookmarks:${id}`;
+const KEY_HIGHLIGHTS = (id) => `lectura-highlights:${id}`;
+const KEY_SAVED_WORDS = 'lectura-saved-words';
+const KEY_SETTINGS = 'lectura-settings';
+
+/** FNV-1a 32-bit, seeded — two passes give a 64-bit fingerprint. */
+function fnv1a(str, seed) {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Stable 64-bit hex fingerprint of a text. Pure — same text, same hash,
+ * regardless of filename or whitespace normalization upstream.
+ * @param {string} text
+ * @returns {string} 16 hex chars
+ */
+export function hashText(text) {
+  const a = fnv1a(text, 0x811c9dc5);
+  const b = fnv1a(`${text}\u0000len:${text.length}`, 0x01000193);
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+/**
+ * Content-addressed document id: extraction version + text hash.
+ * @param {string} extractedText
+ * @returns {string}
+ */
+export function computeDocId(extractedText) {
+  return `v${EXTRACTION_VERSION}-${hashText(extractedText)}`;
+}
+
+/** Default reader settings — the customization panel writes over these. */
+export function defaultSettings() {
+  return {
+    lineHeight: 1.85,
+    fontFamily: 'serif', // 'serif' | 'sans'
+    readingInk: '', // '' = theme default; otherwise any CSS color
+    translationColumn: false, // English column off by default
+    reflow: false, // true restores v1 line-joining import behavior
+  };
+}
+
+/**
+ * Build the storage layer.
+ * @param {Storage|null} storageImpl — localStorage or a shim; null disables persistence
+ */
+export function createStorage(storageImpl) {
+  const mem = new Map(); // in-memory fallback when persistence is unavailable
+
+  function rawGet(key) {
+    try {
+      const v = storageImpl?.getItem(key);
+      if (v !== null && v !== undefined) return v;
+    } catch { /* private mode / disabled — fall through to memory */ }
+    return mem.has(key) ? mem.get(key) : null;
+  }
+
+  function rawSet(key, value) {
+    mem.set(key, value);
+    try {
+      storageImpl?.setItem(key, value);
+      return true;
+    } catch {
+      return false; // quota exceeded — memory copy still serves this session
+    }
+  }
+
+  function rawDel(key) {
+    mem.delete(key);
+    try { storageImpl?.removeItem(key); } catch { /* ignore */ }
+  }
+
+  function getJSON(key, fallback) {
+    const raw = rawGet(key);
+    if (raw === null) return fallback;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return fallback; // corrupt row — behave as missing
+    }
+  }
+
+  const setJSON = (key, value) => rawSet(key, JSON.stringify(value));
+
+  // ------------------------------------------------------------ documents
+
+  /** @returns {Array<{id, title, pages, addedAt, lastOpenedAt, lastPage}>} */
+  function listDocs() {
+    return getJSON(KEY_DOCS, []);
+  }
+
+  function saveDocMeta(meta) {
+    const docs = listDocs().filter((d) => d.id !== meta.id);
+    docs.unshift(meta);
+    return setJSON(KEY_DOCS, docs);
+  }
+
+  /**
+   * Persist a document (registry entry + full text).
+   * @param {{title: string, paragraphs: string[], pageOfPara: number[], pages: number}} doc
+   * @param {number} [nowMs]
+   * @returns {{id: string, created: boolean}}
+   */
+  function saveDoc({ title, paragraphs, pageOfPara, pages }, nowMs = Date.now()) {
+    const id = computeDocId(paragraphs.join('\n\n'));
+    const existingMeta = listDocs().find((d) => d.id === id);
+    const created = !existingMeta;
+    const meta = {
+      id,
+      title,
+      pages,
+      addedAt: existingMeta?.addedAt ?? nowMs,
+      lastOpenedAt: nowMs,
+      lastPage: existingMeta?.lastPage ?? 1,
+    };
+    saveDocMeta(meta);
+    setJSON(KEY_DOC(id), { id, title, paragraphs, pageOfPara, pages });
+    return { id, created };
+  }
+
+  function getDoc(id) {
+    return getJSON(KEY_DOC(id), null);
+  }
+
+  function deleteDoc(id) {
+    rawDel(KEY_DOC(id));
+    rawDel(KEY_BOOKMARK(id));
+    rawDel(KEY_HIGHLIGHTS(id));
+    setJSON(KEY_DOCS, listDocs().filter((d) => d.id !== id));
+  }
+
+  function touchDoc(id, { lastPage, lastOpenedAt } = {}) {
+    const docs = listDocs();
+    const doc = docs.find((d) => d.id === id);
+    if (!doc) return false;
+    if (lastPage) doc.lastPage = lastPage;
+    doc.lastOpenedAt = lastOpenedAt ?? Date.now();
+    return setJSON(KEY_DOCS, docs);
+  }
+
+  // ------------------------------------------------------------- bookmarks
+
+  /** @returns {{docId, page, scroll, updatedAt}|null} */
+  function getBookmark(docId) {
+    return getJSON(KEY_BOOKMARK(docId), null);
+  }
+
+  function saveBookmark(docId, { page, scroll }, nowMs = Date.now()) {
+    const bm = { docId, page, scroll, updatedAt: nowMs };
+    return setJSON(KEY_BOOKMARK(docId), bm) && bm;
+  }
+
+  // ------------------------------------------------------------- highlights
+
+  /**
+   * Highlights for one document. Position identity is
+   * `docId:paraIndex:wordIndex` (see reader.js token iteration).
+   * @returns {Array<{pos, word, createdAt}>}
+   */
+  function getHighlights(docId) {
+    return getJSON(KEY_HIGHLIGHTS(docId), []);
+  }
+
+  function saveHighlights(docId, highlights, nowMs = Date.now()) {
+    // Deduplicate by position; last write wins.
+    const byPos = new Map();
+    for (const h of highlights) byPos.set(h.pos, h);
+    const rows = [...byPos.values()].map((h) => ({
+      pos: h.pos,
+      word: h.word,
+      createdAt: h.createdAt ?? nowMs,
+    }));
+    return setJSON(KEY_HIGHLIGHTS(docId), rows) && rows;
+  }
+
+  // ------------------------------------------------------------ saved words
+
+  /** @returns {Array<{word, lemma, gloss, docId, createdAt}>} */
+  function getSavedWords() {
+    return getJSON(KEY_SAVED_WORDS, []);
+  }
+
+  function saveSavedWords(words, nowMs = Date.now()) {
+    const rows = words.map((w) => ({
+      word: w.word,
+      lemma: w.lemma ?? w.word,
+      gloss: w.gloss ?? '',
+      docId: w.docId ?? null,
+      createdAt: w.createdAt ?? nowMs,
+    }));
+    return setJSON(KEY_SAVED_WORDS, rows) && rows;
+  }
+
+  function addSavedWord(entry, nowMs = Date.now()) {
+    const words = getSavedWords().filter((w) => w.word !== entry.word);
+    words.unshift({ ...entry, createdAt: entry.createdAt ?? nowMs });
+    return setJSON(KEY_SAVED_WORDS, words) && words;
+  }
+
+  function removeSavedWord(word) {
+    return setJSON(KEY_SAVED_WORDS, getSavedWords().filter((w) => w.word !== word));
+  }
+
+  // --------------------------------------------------------------- settings
+
+  /** @returns {object} settings merged over defaults */
+  function getSettings() {
+    return { ...defaultSettings(), ...getJSON(KEY_SETTINGS, {}) };
+  }
+
+  function saveSettings(settings) {
+    return setJSON(KEY_SETTINGS, { ...getSettings(), ...settings });
+  }
+
+  return {
+    listDocs,
+    saveDoc,
+    getDoc,
+    deleteDoc,
+    touchDoc,
+    getBookmark,
+    saveBookmark,
+    getHighlights,
+    saveHighlights,
+    getSavedWords,
+    saveSavedWords,
+    addSavedWord,
+    removeSavedWord,
+    getSettings,
+    saveSettings,
+    // exposed for the sync layer and tests
+    _rawGet: rawGet,
+    _rawSet: rawSet,
+    _rawDel: rawDel,
+    _keys: { KEY_DOCS, KEY_DOC, KEY_BOOKMARK, KEY_HIGHLIGHTS, KEY_SAVED_WORDS, KEY_SETTINGS },
+  };
+}
+
+/** Map-based Storage shim for tests and non-browser use. */
+export function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    clear: () => map.clear(),
+  };
+}
