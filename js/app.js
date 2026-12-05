@@ -9,6 +9,7 @@ import { ingestText, ingestPaged, pageItemsToText, joinPages, sanitizeExtractedT
 import { createReader, applySettingsTo } from './reader.js';
 import { createStorage, memoryStorage } from './storage.js';
 import { readSyncConfig } from './api/sync.js';
+import { panelToggle, anyPanelOpen } from './panels.js';
 
 const contentEl = document.getElementById('content');
 const tooltipEl = document.getElementById('tooltip');
@@ -244,13 +245,36 @@ backBtn.addEventListener('click', () => {
   showHome();
 });
 
-// ------------------------------------------------------ settings panel
+// ------------------------------------------------------ panels (settings + words)
 
-gearBtn.addEventListener('click', () => {
-  const hidden = settingsPanel.hidden;
-  if (hidden) syncSettingsPanel();
-  showEl(settingsPanel, hidden);
-  showEl(wordsPanel, false);
+// One state object drives both panels: at most one open, closed from the
+// nav toggle, the panel's × button, or Escape.
+let panelState = { settings: false, words: false };
+
+function applyPanels() {
+  showEl(settingsPanel, panelState.settings);
+  showEl(wordsPanel, panelState.words);
+}
+
+function togglePanel(which, open) {
+  panelState = panelToggle(panelState, which, open);
+  if (panelState.settings) syncSettingsPanel();
+  if (panelState.words) renderWordsPanel();
+  applyPanels();
+}
+
+const settingsClose = document.getElementById('settings-close');
+const wordsClose = document.getElementById('words-close');
+
+gearBtn.addEventListener('click', () => togglePanel('settings', !panelState.settings));
+wordsBtn.addEventListener('click', () => togglePanel('words', !panelState.words));
+settingsClose.addEventListener('click', () => togglePanel('settings', false));
+wordsClose.addEventListener('click', () => togglePanel('words', false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && anyPanelOpen(panelState)) {
+    togglePanel('settings', false);
+    togglePanel('words', false);
+  }
 });
 
 function syncSettingsPanel() {
@@ -278,13 +302,6 @@ settingsPanel.addEventListener('input', () => {
 });
 
 // ------------------------------------------------------ saved words panel
-
-wordsBtn.addEventListener('click', () => {
-  const hidden = wordsPanel.hidden;
-  if (hidden) renderWordsPanel();
-  showEl(wordsPanel, hidden);
-  showEl(settingsPanel, false);
-});
 
 function renderWordsPanel() {
   const list = document.getElementById('words-list');
