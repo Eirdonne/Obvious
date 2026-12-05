@@ -22,6 +22,7 @@ const KEY_BOOKMARK = (id) => `lectura-bookmarks:${id}`;
 const KEY_HIGHLIGHTS = (id) => `lectura-highlights:${id}`;
 const KEY_SAVED_WORDS = 'lectura-saved-words';
 const KEY_SETTINGS = 'lectura-settings';
+const KEY_BOOKMARKS_NAMED = (id) => `lectura-bookmarks-named:${id}`;
 
 /** FNV-1a 32-bit, seeded — two passes give a 64-bit fingerprint. */
 function fnv1a(str, seed) {
@@ -151,7 +152,79 @@ export function createStorage(storageImpl) {
     rawDel(KEY_DOC(id));
     rawDel(KEY_BOOKMARK(id));
     rawDel(KEY_HIGHLIGHTS(id));
+    rawDel(KEY_BOOKMARKS_NAMED(id));
     setJSON(KEY_DOCS, listDocs().filter((d) => d.id !== id));
+  }
+
+  // ---------------------------------------------------- sanitize migration
+
+  /**
+   * Move per-doc rows (highlights, resume bookmark, named bookmarks) from
+   * one content-addressed doc id to another. Highlights embed the doc id
+   * in their `pos` identity (`docId:paraIndex:wordIndex`), so the prefix is
+   * rewritten too. Deletes the old rows after the copies are written.
+   */
+  function moveDocData(oldId, newId) {
+    const hl = getJSON(KEY_HIGHLIGHTS(oldId), null);
+    if (hl) {
+      setJSON(KEY_HIGHLIGHTS(newId), hl.map((h) => ({
+        ...h,
+        pos: typeof h.pos === 'string' && h.pos.startsWith(oldId + ':')
+          ? newId + h.pos.slice(oldId.length)
+          : h.pos,
+      })));
+    }
+    const bm = getJSON(KEY_BOOKMARK(oldId), null);
+    if (bm) setJSON(KEY_BOOKMARK(newId), { ...bm, docId: newId });
+    const named = getJSON(KEY_BOOKMARKS_NAMED(oldId), null);
+    if (named) setJSON(KEY_BOOKMARKS_NAMED(newId), named);
+    rawDel(KEY_DOC(oldId));
+    rawDel(KEY_HIGHLIGHTS(oldId));
+    rawDel(KEY_BOOKMARK(oldId));
+    rawDel(KEY_BOOKMARKS_NAMED(oldId));
+  }
+
+  /**
+   * Re-run a text sanitizer over every stored document. Doc ids are
+   * content-addressed, so cleaning the text moves each repaired doc to a
+   * new id — highlights and bookmarks must move with it or they are
+   * orphaned. Copy-then-delete: a failed write leaves the old doc intact
+   * rather than half-migrated. EXTRACTION_VERSION is deliberately not
+   * touched — bumping it would invalidate ids for every clean doc too.
+   * @param {(text: string) => string} sanitizeFn — e.g. sanitizeExtractedText
+   * @returns {Array<{oldId: string, newId: string}>} the moves performed
+   */
+  function migrateSanitizedDocs(sanitizeFn) {
+    const moves = [];
+    for (const meta of listDocs()) {
+      const doc = getJSON(KEY_DOC(meta.id), null);
+      if (!doc || !Array.isArray(doc.paragraphs)) continue;
+      const clean = doc.paragraphs.map((p) => sanitizeFn(p));
+      if (clean.join('\n\n') === doc.paragraphs.join('\n\n')) continue;
+      const newId = computeDocId(clean.join('\n\n'));
+      if (newId === meta.id) continue;
+      const existingMeta = listDocs().find((d) => d.id === newId);
+      if (!existingMeta) {
+        // Copy the doc row first; on quota failure keep the old doc intact.
+        if (!setJSON(KEY_DOC(newId), { ...doc, id: newId, paragraphs: clean })) continue;
+      }
+      if (existingMeta) {
+        // The clean twin already exists (re-imported before migration) —
+        // keep its own rows and metadata, just retire the tainted copy.
+        rawDel(KEY_DOC(meta.id));
+        rawDel(KEY_HIGHLIGHTS(meta.id));
+        rawDel(KEY_BOOKMARK(meta.id));
+        rawDel(KEY_BOOKMARKS_NAMED(meta.id));
+        setJSON(KEY_DOCS, listDocs().filter((d) => d.id !== meta.id));
+      } else {
+        moveDocData(meta.id, newId);
+        const docs = listDocs().filter((d) => d.id !== meta.id && d.id !== newId);
+        docs.unshift({ ...meta, id: newId });
+        setJSON(KEY_DOCS, docs);
+      }
+      moves.push({ oldId: meta.id, newId });
+    }
+    return moves;
   }
 
   function touchDoc(id, { lastPage, lastOpenedAt } = {}) {
@@ -242,6 +315,7 @@ export function createStorage(storageImpl) {
     saveDoc,
     getDoc,
     deleteDoc,
+    migrateSanitizedDocs,
     touchDoc,
     getBookmark,
     saveBookmark,

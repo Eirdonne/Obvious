@@ -51,7 +51,30 @@ export function ingestText(raw, { reflow = false } = {}) {
 }
 
 /**
+ * Strip extraction artifacts from pdf.js text: matched-content tags
+ * (`<g id="1">`, `</g>`) and other tag-like shapes that tagged PDFs leak
+ * into text items. Also collapses runs of spaces the removals leave
+ * behind. Pure — the sanitizer sits between extraction and everything
+ * downstream (hashing, storage, rendering, translation), so one function
+ * cleans all four consumers.
+ * @param {string} text
+ * @returns {string}
+ */
+export function sanitizeExtractedText(text) {
+  if (!text) return text ?? '';
+  return text
+    // Tags must start with a letter (or slash+letter), so arithmetic like
+    // "5 < 6" or "a > b" in body text survives untouched.
+    .replace(/<\/?[A-Za-z][^<>\n]{0,80}>/g, '')
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
+/**
  * Merge pdf.js per-page text items into page text with sane spacing.
+ * The joined output is sanitized: tagged PDFs surface matched-content
+ * tags inside a text item's `str`, and unfiltered they would leak into
+ * the rendered text, the doc id (content-addressed), and translation
+ * input.
  * @param {Array<{str: string, hasEOL: boolean}>} items
  * @returns {string}
  */
@@ -61,7 +84,7 @@ export function pageItemsToText(items) {
     out += item.str;
     if (item.hasEOL) out += '\n';
   }
-  return out;
+  return sanitizeExtractedText(out);
 }
 
 /**

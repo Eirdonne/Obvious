@@ -5,7 +5,7 @@
  * saved-words list, and optional Supabase auth + sync into the reader.
  */
 
-import { ingestText, ingestPaged, pageItemsToText, joinPages } from './import.js';
+import { ingestText, ingestPaged, pageItemsToText, joinPages, sanitizeExtractedText } from './import.js';
 import { createReader, applySettingsTo } from './reader.js';
 import { createStorage, memoryStorage } from './storage.js';
 import { readSyncConfig } from './api/sync.js';
@@ -414,6 +414,11 @@ async function runInitialSync() {
 }
 
 // ------------------------------------------------------------------ boot
+
+// Text hygiene landed after v2 shipped: documents stored with leaked
+// matched-content tags migrate to sanitized content-addressed ids here,
+// highlights and bookmarks moving with them (see migrateSanitizedDocs).
+storage.migrateSanitizedDocs(sanitizeExtractedText);
 
 updateAuthButton();
 if (storage.listDocs().length) showHome();
