@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lectura — Spanish reader</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="topbar">
+    <span class="wordmark">Lectura</span>
+    <div class="import-controls">
+      <label class="btn" for="pdf-input">Import PDF</label>
+      <input type="file" id="pdf-input" accept="application/pdf" hidden>
+      <button class="btn paste-open" id="paste-btn">Paste text</button>
+    </div>
+  </header>
+
+  <main id="reader-area">
+    <div id="empty-state">
+      <p class="empty-line">Import something to read — a PDF or pasted text — and hover any word for its meaning.</p>
+      <div class="empty-actions">
+        <label class="btn" for="pdf-input">Import PDF</label>
+        <button class="btn paste-open" id="paste-btn-empty">Paste text</button>
+      </div>
+    </div>
+    <div id="content" class="hidden"></div>
+    <div id="tooltip" role="tooltip"></div>
+  </main>
+
+  <aside id="sidebar" aria-hidden="true"></aside>
+
+  <div id="progress" hidden>
+    <span id="progress-text"></span>
+    <button id="progress-cancel">Cancel</button>
+  </div>
+  <div id="import-error" hidden></div>
+
+  <dialog id="paste-dialog">
+    <form method="dialog">
+      <h2>Paste Spanish text</h2>
+      <textarea id="paste-area" rows="14" placeholder="Pega aquí tu texto en español…"></textarea>
+      <div class="dialog-actions">
+        <button type="button" id="paste-cancel">Cancel</button>
+        <button type="button" id="paste-confirm" class="btn">Import</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

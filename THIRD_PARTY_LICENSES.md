@@ -1,0 +1,44 @@
+# Third-party licenses
+
+Lectura is a personal, noncommercial reading tool. It builds on these
+generously licensed resources:
+
+## pdf.js (vendored in `vendor/`)
+
+- Source: https://github.com/mozilla/pdf.js (Apache-2.0)
+- Files: `vendor/pdf.min.mjs`, `vendor/pdf.worker.min.mjs`
+- Copyright: Mozilla and pdf.js contributors
+- License text: https://www.apache.org/licenses/LICENSE-2.0
+
+## Dictionary API content
+
+Word lookups are fetched at runtime from:
+
+- **freedictionaryapi.com** (primary) — https://freedictionaryapi.com
+  Keyless, CORS-enabled API serving Wiktionary-derived dictionary data.
+- **Wiktionary REST API** (fallback) — https://en.wiktionary.org/api/rest_v1/
+
+Dictionary definitions retrieved through these APIs derive from
+**Wiktionary**, licensed under **Creative Commons Attribution-ShareAlike 4.0
+(CC BY-SA 4.0)** — https://creativecommons.org/licenses/by-sa/4.0/.
+Definitions shown in the tooltip and sidebar are attributed to their source
+in the interface (`fromPrimary`/`fromWiktionary` set `entry.source`, and the
+`ATTRIBUTION` strings in `js/api/dictionary.js` carry the full credit).
+
+No dictionary content is bundled with this app; all definitions are fetched
+live and cached only in the user's own browser session.
+
+## Verb conjugation data (`data/irregulars.js`)
+
+The compact irregular-verb table is derived from the **Fred Jehle Spanish
+verb conjugation dataset** (600+ verbs), licensed **CC BY-NC-SA 3.0** —
+https://creativecommons.org/licenses/by-nc-sa/3.0/.
+
+- Original dataset: Fred Jehle's Spanish verb forms collection
+  (https://www.columbia.edu/~fj5/spanish/verbs/), distributed via
+  the `spanish-verbs` data projects.
+- This app keeps only a reduced, hand-curated subset (~50 high-frequency
+  irregular verbs) re-encoded for the local rule engine.
+- **Noncommercial use only.** If this app is ever distributed commercially,
+  this table must be replaced with a CC BY-SA-licensed verb dataset — it is
+  a single data file, not an architectural dependency.
