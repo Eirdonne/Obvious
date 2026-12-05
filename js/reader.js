@@ -1,37 +1,88 @@
 /**
- * Reader — renders the document as one continuous column of tokenized
- * word spans, preserves scroll position across re-renders, and wires
- * hover/click events to the tooltip and sidebar.
+ * Reader — renders the document as a column of tokenized word spans,
+ * preserves scroll position across re-renders, and wires hover/click
+ * events to the cursor-anchored tooltip and sidebar.
+ *
+ * v2 adds: stable token position identity (`docId:paraIndex:wordIndex`)
+ * for highlights, settings application (line height / font family / ink),
+ * an optional English translation column, and a saved-words action.
  */
 
 import { tokenize, normalizeWord } from './tokenizer.js';
 import { lemmatize } from './lemmatizer.js';
 import { identifyForm, fullTable, extractStem } from './conjugations/engine.js';
 import { createDictionary, tooltipText } from './api/dictionary.js';
+import { createTranslator } from './api/translate.js';
+import { attachTooltip } from './tooltip.js';
+import { defaultSettings } from './storage.js';
 
-export function createReader({ contentEl, tooltipEl, sidebarEl, onStatus }) {
+export function createReader({
+  contentEl,
+  tooltipEl,
+  sidebarEl,
+  translationEl,
+  onStatus,
+  storage = null,
+}) {
   const dict = createDictionary({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
+  const translator = createTranslator({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
   let paragraphs = [];
+  let pageOfPara = [];
+  let docId = null;
   let scrollSave = 0;
+  let settings = { ...defaultSettings() };
+  let highlights = new Map(); // pos → true
+  let wordIndexById = new Map(); // span → wordIndex within its paragraph
+
+  // ------------------------------------------------------------- rendering
 
   function render() {
     scrollSave = contentEl.scrollTop;
     contentEl.textContent = '';
-    for (const para of paragraphs) {
+    wordIndexById = new Map();
+
+    paragraphs.forEach((para, paraIndex) => {
       const p = document.createElement('p');
+      let wordIndex = 0;
       for (const tok of tokenize(para)) {
         if (tok.type === 'word') {
           const span = document.createElement('span');
           span.className = 'word';
           span.textContent = tok.text;
+          span.dataset.para = String(paraIndex);
+          span.dataset.wordIndex = String(wordIndex);
+          span.dataset.pos = `${docId ?? 'doc'}:${paraIndex}:${wordIndex}`;
+          wordIndexById.set(span, wordIndex);
+          if (highlights.has(span.dataset.pos)) span.classList.add('highlighted');
           p.appendChild(span);
+          wordIndex++;
+        } else if (tok.type === 'space') {
+          // Soft-wrap newlines inside a paragraph render as line breaks.
+          if (tok.text.includes('\n')) {
+            for (const ch of tok.text) {
+              p.appendChild(ch === '\n'
+                ? document.createElement('br')
+                : document.createTextNode(' '));
+            }
+          } else {
+            p.appendChild(document.createTextNode(tok.text));
+          }
         } else {
           p.appendChild(document.createTextNode(tok.text));
         }
       }
       contentEl.appendChild(p);
-    }
+    });
+
     contentEl.scrollTop = scrollSave;
+    renderTranslationColumn();
+  }
+
+  // ------------------------------------------------------------- settings
+
+  /** Apply settings to the reader DOM. Pure mapping, testable via applySettingsTo. */
+  function applySettings() {
+    applySettingsTo(contentEl, settings);
   }
 
   // ------------------------------------------------------------- tooltip
@@ -55,32 +106,23 @@ export function createReader({ contentEl, tooltipEl, sidebarEl, onStatus }) {
     const lookupKey = verbInfo ? verbInfo.lemma : word;
     const cached = dict._cacheGet(lookupKey);
     if (cached) {
-      paintTooltip(span, word, { status: 'ok', entry: cached }, verbInfo);
+      paintTooltip(word, { status: 'ok', entry: cached }, verbInfo);
       return;
     }
 
     // Not cached: subtle placeholder, then update in place when it lands.
     tooltipEl.textContent = '…';
     tooltipEl.classList.add('visible');
-    positionTooltip(span);
 
     const result = await dict.lookup(lookupKey);
     if (tooltipWord !== word) return; // hover moved on
-    paintTooltip(span, word, result, verbInfo);
+    paintTooltip(word, result, verbInfo);
   }
 
-  function paintTooltip(span, word, result, verbInfo) {
+  function paintTooltip(word, result, verbInfo) {
     const entry = result.status === 'ok' ? result.entry : null;
     tooltipEl.textContent = tooltipText({ word, entry, verbInfo });
     tooltipEl.classList.add('visible');
-    positionTooltip(span);
-  }
-
-  function positionTooltip(span) {
-    const r = span.getBoundingClientRect();
-    const parent = contentEl.getBoundingClientRect();
-    tooltipEl.style.left = Math.min(r.left - parent.left, parent.width - 260) + 'px';
-    tooltipEl.style.top = r.bottom - parent.top + 6 + 'px';
   }
 
   // ------------------------------------------------------------- sidebar
@@ -143,6 +185,29 @@ export function createReader({ contentEl, tooltipEl, sidebarEl, onStatus }) {
       }
     });
 
+    // Save-word action — collects into the revision list.
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'btn sidebar-save-word';
+    saveBtn.textContent = '★ Save word';
+    saveBtn.addEventListener('click', () => {
+      saveWord({ word, lemma, gloss: glossEl.textContent.trim(), docId });
+      saveBtn.textContent = '★ Saved';
+      saveBtn.disabled = true;
+    });
+    sidebarEl.appendChild(saveBtn);
+
+    // Highlight toggle for this word occurrence.
+    const hlBtn = document.createElement('button');
+    hlBtn.className = 'btn sidebar-highlight';
+    const pos = span.dataset.pos;
+    const isHl = highlights.has(pos);
+    hlBtn.textContent = isHl ? 'Remove highlight' : 'Highlight word';
+    hlBtn.addEventListener('click', () => {
+      toggleHighlight(span);
+      hlBtn.textContent = highlights.has(pos) ? 'Remove highlight' : 'Highlight word';
+    });
+    sidebarEl.appendChild(hlBtn);
+
     // Conjugation table for verbs.
     if (verbInfo) {
       const table = fullTable(verbInfo.lemma, word);
@@ -190,13 +255,104 @@ export function createReader({ contentEl, tooltipEl, sidebarEl, onStatus }) {
     sidebarEl.classList.remove('open');
   }
 
+  // -------------------------------------------------- highlights / saved words
+
+  function toggleHighlight(span) {
+    const pos = span.dataset.pos;
+    if (highlights.has(pos)) {
+      highlights.delete(pos);
+      span.classList.remove('highlighted');
+    } else {
+      highlights.set(pos, true);
+      span.classList.add('highlighted');
+    }
+    persistHighlights();
+  }
+
+  function persistHighlights() {
+    if (!storage || !docId) return;
+    storage.saveHighlights(docId, [...highlights.keys()].map((pos) => ({
+      pos,
+      word: pos.split(':').pop(),
+    })));
+  }
+
+  function saveWord({ word, lemma, gloss }) {
+    if (!storage) return;
+    storage.addSavedWord({ word, lemma, gloss, docId });
+  }
+
+  // ------------------------------------------------------- translation column
+
+  let translationQueue = [];
+  let translating = new Set();
+
+  function renderTranslationColumn() {
+    if (!translationEl) return;
+    translationEl.textContent = '';
+    translationQueue = [];
+    paragraphs.forEach((para, i) => {
+      const p = document.createElement('p');
+      p.className = 'translation-para untranslated';
+      p.dataset.paraIndex = String(i);
+      p.textContent = '…';
+      translationEl.appendChild(p);
+      translationQueue.push(i);
+    });
+    if (settings.translationColumn) pumpTranslations();
+  }
+
+  /** Translate queued paragraphs, visible ones first (IntersectionObserver). */
+  function pumpTranslations() {
+    if (!translationEl || !settings.translationColumn) return;
+    const visible = new Set();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.add(Number(entry.target.dataset.paraIndex));
+        else visible.delete(Number(entry.target.dataset.paraIndex));
+      }
+      // Re-prioritize: visible paragraphs first.
+      translationQueue.sort((a, b) => (visible.has(b) ? 1 : 0) - (visible.has(a) ? 1 : 0));
+    }, { root: translationEl.closest('.column') || translationEl, rootMargin: '100px' });
+    for (const p of translationEl.children) observer.observe(p);
+
+    const tick = async () => {
+      while (translationQueue.length && settings.translationColumn) {
+        const i = translationQueue.shift();
+        if (translating.has(i)) continue;
+        translating.add(i);
+        const para = paragraphs[i];
+        const pEl = translationEl.querySelector(`[data-para-index="${i}"]`);
+        if (!pEl) continue;
+        pEl.className = 'translation-para translating';
+        pEl.textContent = '…';
+        const result = await translator.translate(para);
+        translating.delete(i);
+        if (!pEl.isConnected) continue;
+        if (result.status === 'ok') {
+          pEl.className = 'translation-para translated';
+          pEl.textContent = result.text;
+        } else if (result.status === 'rate_limited') {
+          pEl.className = 'translation-para untranslated';
+          pEl.textContent = 'try again shortly';
+          translationQueue.push(i); // retry later with backoff
+          await new Promise((r) => setTimeout(r, 1200));
+        } else if (result.status === 'not_found') {
+          pEl.className = 'translation-para failed';
+          pEl.textContent = 'translation unavailable';
+        } else {
+          pEl.className = 'translation-para failed';
+          pEl.textContent = 'translation unavailable';
+        }
+      }
+    };
+    tick();
+  }
+
   // -------------------------------------------------------------- events
 
-  contentEl.addEventListener('mouseover', (e) => {
-    const span = e.target.closest('.word');
-    if (span && span !== tooltipWord) showTooltip(span);
-    else if (!span) hideTooltip();
-  });
+  attachTooltip(tooltipEl, showTooltip, hideTooltip);
+
   contentEl.addEventListener('mouseout', (e) => {
     if (!e.relatedTarget || !e.relatedTarget.closest?.('.word')) hideTooltip();
   });
@@ -209,10 +365,64 @@ export function createReader({ contentEl, tooltipEl, sidebarEl, onStatus }) {
   });
 
   return {
-    load(newParagraphs) {
+    load(newParagraphs, { id = null, pages = [] } = {}) {
       paragraphs = newParagraphs;
+      docId = id;
+      pageOfPara = pages;
+      highlights = new Map();
+      if (storage && docId) {
+        for (const h of storage.getHighlights(docId)) highlights.set(h.pos, true);
+      }
+      settings = storage ? storage.getSettings() : { ...defaultSettings() };
       render();
+      applySettings();
     },
     hasDocument: () => paragraphs.length > 0,
+    getDocId: () => docId,
+    getPageOfPara: () => pageOfPara,
+    getSettings: () => settings,
+    applySettings,
+    saveWord,
+    toggleHighlight,
+    setTranslationColumn(on) {
+      settings.translationColumn = on;
+      renderTranslationColumn();
+    },
+    /** Current scroll position + page, for bookmarking. */
+    position() {
+      const scrollTop = contentEl.scrollTop;
+      // Find the paragraph nearest the top of the viewport.
+      let page = 1;
+      for (const p of contentEl.children) {
+        if (p.offsetTop >= scrollTop) {
+          const idx = Number(p.dataset?.paraIndex ?? 0);
+          page = pageOfPara[idx] || 1;
+          break;
+        }
+      }
+      return { page, scroll: scrollTop };
+    },
+    /** Jump to a saved position. */
+    restorePosition({ page, scroll }) {
+      if (scroll) contentEl.scrollTop = scroll;
+      else if (page && pageOfPara.length) {
+        const idx = pageOfPara.indexOf(page);
+        if (idx >= 0) contentEl.children[idx]?.scrollIntoView();
+      }
+    },
   };
+}
+
+/**
+ * Apply reader settings to a content element via CSS custom properties.
+ * Pure mapping — exported for tests. Never touches the global --ink:
+ * chrome and hardcoded error colors depend on it.
+ */
+export function applySettingsTo(el, settings) {
+  el.style.setProperty('--line-height', String(settings.lineHeight ?? 1.85));
+  el.style.setProperty('--font-reading',
+    settings.fontFamily === 'sans'
+      ? "'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+      : "Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', serif");
+  el.style.setProperty('--reading-ink', settings.readingInk || '');
 }

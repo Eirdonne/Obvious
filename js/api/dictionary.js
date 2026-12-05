@@ -95,10 +95,21 @@ export function createDictionary({ fetchImpl = globalThis.fetch, storage = null,
 
     try {
       const r = await fetchPrimary(word);
-      if (r.entry) { cacheSet(word, r.entry); return { status: 'ok', entry: r.entry }; }
+      if (r.entry) {
+        cacheSet(word, r.entry);
+        // A healthy response clears the rate-limit penalty.
+        backoffUntil = 0;
+        backoffMs = BACKOFF_BASE_MS;
+        return { status: 'ok', entry: r.entry };
+      }
       if (r.miss) {
         const w = await fetchWiktionary(word);
-        if (w.entry) { cacheSet(word, w.entry); return { status: 'ok', entry: w.entry }; }
+        if (w.entry) {
+          cacheSet(word, w.entry);
+          backoffUntil = 0;
+          backoffMs = BACKOFF_BASE_MS;
+          return { status: 'ok', entry: w.entry };
+        }
         if (w.miss) { cacheSet(word, { word, found: false }); return { status: 'not_found' }; }
       }
     } catch (err) {

@@ -28,6 +28,24 @@ in the interface (`fromPrimary`/`fromWiktionary` set `entry.source`, and the
 No dictionary content is bundled with this app; all definitions are fetched
 live and cached only in the user's own browser session.
 
+## Translation API
+
+Paragraph translations are fetched at runtime from:
+
+- **MyMemory** — https://mymemory.translated.net
+  Keyless, CORS-enabled translation memory API by Translated Srl.
+  Free tier, rate-limited per IP; the client backs off on 429/quota
+  responses and caches results locally (`lectura-translation:*` keys).
+  No translation content is bundled with this app; translations are
+  fetched live and cached only in the user's own browser session.
+
+## Supabase client (`vendor/supabase/`)
+
+- Source: https://github.com/supabase/supabase-js (MIT)
+- File: `vendor/supabase/supabase.mjs` — self-contained ESM bundle of
+  `@supabase/supabase-js@2` (built with esbuild; no runtime dependencies).
+- License text: https://opensource.org/licenses/MIT
+
 ## Verb conjugation data (`data/irregulars.js`)
 
 The compact irregular-verb table is derived from the **Fred Jehle Spanish

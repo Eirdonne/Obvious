@@ -5,18 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lectura — Spanish reader</title>
   <link rel="stylesheet" href="css/styles.css">
+  <!-- Supabase config is injected at serve time into window.__LECTURA_CONFIG__.
+       Never hardcode keys here. Missing config = sync disabled, app functional. -->
+  <script>
+    window.__LECTURA_CONFIG__ = window.__LECTURA_CONFIG__ || null;
+  </script>
 </head>
 <body>
   <header id="topbar">
     <span class="wordmark">Lectura</span>
     <div class="import-controls">
+      <button id="back-btn" class="btn" hidden>← Home</button>
       <label class="btn" for="pdf-input">Import PDF</label>
       <input type="file" id="pdf-input" accept="application/pdf" hidden>
       <button class="btn paste-open" id="paste-btn">Paste text</button>
+      <button id="words-btn" class="btn" title="Saved words">★ Words</button>
+      <button id="settings-btn" class="btn" title="Reader settings">⚙ Settings</button>
+      <button id="auth-btn" class="btn">Sign in</button>
     </div>
   </header>
 
   <main id="reader-area">
+    <div id="home" hidden>
+      <h2>Your documents</h2>
+      <div id="home-list"></div>
+      <div class="empty-actions">
+        <label class="btn" for="pdf-input">Import PDF</label>
+        <button class="btn paste-open" id="paste-btn-home">Paste text</button>
+      </div>
+    </div>
     <div id="empty-state">
       <p class="empty-line">Import something to read — a PDF or pasted text — and hover any word for its meaning.</p>
       <div class="empty-actions">
@@ -24,11 +41,40 @@
         <button class="btn paste-open" id="paste-btn-empty">Paste text</button>
       </div>
     </div>
-    <div id="content" class="hidden"></div>
+    <div id="columns">
+      <div id="content" class="column hidden"></div>
+      <div id="translation-column" class="column hidden"></div>
+    </div>
     <div id="tooltip" role="tooltip"></div>
   </main>
 
   <aside id="sidebar" aria-hidden="true"></aside>
+
+  <aside id="settings-panel" hidden>
+    <button class="sidebar-close" id="settings-close">×</button>
+    <h2>Reader settings</h2>
+    <label for="set-line-height">Line spacing</label>
+    <input type="range" id="set-line-height" min="1.2" max="2.6" step="0.05" value="1.85">
+    <span id="set-line-height-val">1.85</span>
+
+    <fieldset>
+      <legend>Font</legend>
+      <label><input type="radio" name="set-font" id="set-font-serif" checked> Serif</label>
+      <label><input type="radio" name="set-font" id="set-font-sans"> Sans</label>
+    </fieldset>
+
+    <label for="set-ink">Text color</label>
+    <input type="color" id="set-ink" value="#3a2f28">
+
+    <label><input type="checkbox" id="set-translation"> English column</label>
+    <label><input type="checkbox" id="set-reflow"> Reflow (join PDF line breaks, v1 style)</label>
+  </aside>
+
+  <aside id="words-panel" hidden>
+    <button class="sidebar-close" id="words-close">×</button>
+    <h2>Saved words</h2>
+    <div id="words-list"></div>
+  </aside>
 
   <div id="progress" hidden>
     <span id="progress-text"></span>
@@ -44,6 +90,21 @@
         <button type="button" id="paste-cancel">Cancel</button>
         <button type="button" id="paste-confirm" class="btn">Import</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="auth-dialog">
+    <form method="dialog">
+      <h2>Sign in to sync</h2>
+      <p class="auth-note">Optional — everything works locally without an account.</p>
+      <input type="email" id="auth-email" placeholder="you@example.com" required>
+      <input type="password" id="auth-password" placeholder="Password" required>
+      <div class="dialog-actions">
+        <button type="button" id="auth-cancel">Cancel</button>
+        <button type="button" id="auth-signup">Sign up</button>
+        <button type="button" id="auth-signin" class="btn">Sign in</button>
+      </div>
+      <p id="auth-message"></p>
     </form>
   </dialog>
 

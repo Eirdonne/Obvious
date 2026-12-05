@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { ingestText, pageItemsToText } from '../js/import.js';
 import { lemmatize } from '../js/lemmatizer.js';
 
-test('ingestText splits paragraphs on blank lines and normalizes whitespace', () => {
+test('ingestText splits paragraphs on blank lines and preserves line breaks (v2)', () => {
   const paras = ingestText('Primera línea\ncontinúa aquí.\n\nSegundo párrafo.\n\n\nTercero.');
-  assert.deepEqual(paras, ['Primera línea continúa aquí.', 'Segundo párrafo.', 'Tercero.']);
+  assert.deepEqual(paras, ['Primera línea\ncontinúa aquí.', 'Segundo párrafo.', 'Tercero.']);
 });
 
 test('ingestText handles CRLF and empty input', () => {

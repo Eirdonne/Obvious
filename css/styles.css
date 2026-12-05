@@ -9,6 +9,11 @@
   --accent-soft: #8b1a1a22;
   --border: #e2d5bd;
   --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', serif;
+  --sans: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  /* Reader-scoped tokens — the customization panel writes these on #content. */
+  --line-height: 1.85;
+  --font-reading: var(--serif);
+  --reading-ink: var(--ink);
 }
 
 * { box-sizing: border-box; }
@@ -59,6 +64,49 @@ html, body {
   overflow-y: auto;
 }
 
+#home {
+  max-width: 42rem;
+  margin: 3rem auto 0;
+  padding: 0 2rem;
+}
+#home h2 { color: var(--accent); }
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  margin-bottom: 0.7rem;
+  overflow: hidden;
+}
+.home-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.8rem 1rem;
+  background: none;
+  border: none;
+  font-family: var(--serif);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.home-open:hover { background: var(--accent-soft); }
+.home-meta { font-size: 0.85rem; color: var(--ink-soft); }
+.home-delete {
+  background: none;
+  border: none;
+  color: var(--ink-soft);
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 0.5rem 0.8rem;
+}
+.home-delete:hover { color: var(--accent); }
+.home-empty { color: var(--ink-soft); font-style: italic; }
+
 #empty-state {
   max-width: 34rem;
   margin: 18vh auto 0;
@@ -69,15 +117,46 @@ html, body {
 }
 .empty-actions { margin-top: 1.4rem; display: flex; gap: 0.8rem; justify-content: center; }
 
+/* Two-column layout: Spanish (#content) and optional English column,
+   each scrolling independently. #content stays the Spanish scroller so
+   the v1 scroll save/restore keeps working. */
+#columns {
+  display: flex;
+  height: 100%;
+}
+#columns .column {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  height: 100%;
+}
 #content {
   max-width: 42rem;
   margin: 0 auto;
   padding: 3rem 2rem 6rem;
   font-size: 1.18rem;
-  line-height: 1.85;
+  line-height: var(--line-height, 1.85);
+  font-family: var(--font-reading, var(--serif));
+  color: var(--reading-ink, var(--ink));
   text-align: justify;
   hyphens: auto;
 }
+
+#translation-column {
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: 3rem 2rem 6rem;
+  font-size: 1.05rem;
+  line-height: var(--line-height, 1.85);
+  color: var(--ink-soft);
+  border-left: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.translation-para { margin: 0 0 1.3em; }
+.translation-para.untranslated { opacity: 0.45; font-style: italic; }
+.translation-para.translating { opacity: 0.6; }
+.translation-para.translated { opacity: 1; color: var(--ink); }
+.translation-para.failed { color: #c96a6a; font-style: italic; }
 
 #content p { margin: 0 0 1.3em; }
 
@@ -87,11 +166,17 @@ html, body {
   transition: background-color 0.12s ease;
 }
 .word:hover { background: var(--accent-soft); }
+.word.highlighted {
+  background: var(--accent-soft);
+  box-shadow: 0 2px 0 var(--accent-soft);
+  border-bottom: 2px solid var(--accent);
+}
 
 /* -------------------------------------------------------------- tooltip */
 
+/* Fixed layer outside the scroll container — cursor-anchored. */
 #tooltip {
-  position: absolute;
+  position: fixed;
   display: none;
   max-width: 260px;
   padding: 0.45rem 0.7rem;
@@ -102,7 +187,7 @@ html, body {
   line-height: 1.4;
   color: var(--ink);
   box-shadow: 0 3px 10px rgba(58, 47, 40, 0.12);
-  z-index: 30;
+  z-index: 50;
   pointer-events: none;
 }
 #tooltip.visible { display: block; }
@@ -162,6 +247,12 @@ html, body {
 }
 .sidebar-gloss p { margin: 0 0 0.5em; }
 
+.sidebar-save-word, .sidebar-highlight {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.6rem;
+}
+
 .sidebar-note {
   font-size: 0.85rem;
   color: var(--ink-soft);
@@ -196,6 +287,55 @@ html, body {
   font-style: italic;
 }
 .conj-forms { flex: 1; }
+
+/* --------------------------------------------- settings / words panels */
+
+#settings-panel, #words-panel {
+  position: fixed;
+  top: 3.2rem;
+  right: 0;
+  width: 22rem;
+  max-width: 90vw;
+  max-height: calc(100vh - 4rem);
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 2.4rem 1.4rem 1.6rem;
+  z-index: 25;
+  box-shadow: -6px 0 24px rgba(58, 47, 40, 0.08);
+}
+#settings-panel h2, #words-panel h2 {
+  margin: 0 0 1rem;
+  font-size: 1.2rem;
+  color: var(--accent);
+}
+#settings-panel label { display: block; margin: 0.8rem 0 0.3rem; }
+#settings-panel fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 0.8rem 0;
+}
+#settings-panel input[type="range"] { width: 100%; }
+#settings-panel input[type="color"] {
+  width: 3rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.word-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+.word-main { flex: 1; }
+.word-lemma { color: var(--ink-soft); font-style: italic; font-size: 0.9rem; }
+.word-gloss { font-size: 0.88rem; color: var(--ink-soft); }
 
 /* ------------------------------------------------- progress / errors / dialog */
 
@@ -264,6 +404,19 @@ dialog textarea {
   color: var(--ink);
   resize: vertical;
 }
+dialog input[type="email"], dialog input[type="password"] {
+  width: 100%;
+  font-family: var(--serif);
+  font-size: 1rem;
+  padding: 0.6rem;
+  margin: 0.4rem 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.auth-note { color: var(--ink-soft); font-size: 0.9rem; }
+#auth-message { color: var(--accent); font-size: 0.9rem; }
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
