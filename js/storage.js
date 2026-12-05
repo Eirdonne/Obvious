@@ -63,6 +63,7 @@ export function defaultSettings() {
     readingInk: '', // '' = theme default; otherwise any CSS color
     translationColumn: false, // English column off by default
     reflow: false, // true restores v1 line-joining import behavior
+    flashcardsReverse: false, // true = Spanish front, English back
   };
 }
 
@@ -273,7 +274,12 @@ export function createStorage(storageImpl) {
 
   // ------------------------------------------------------------ saved words
 
-  /** @returns {Array<{word, lemma, gloss, docId, createdAt}>} */
+  /** Valid flashcard grades, in grading order. */
+  const GRADES = ['known', 'not_known'];
+
+  /**
+   * @returns {Array<{word, lemma, gloss, docId, createdAt, grade, gradedAt}>}
+   */
   function getSavedWords() {
     return getJSON(KEY_SAVED_WORDS, []);
   }
@@ -285,18 +291,53 @@ export function createStorage(storageImpl) {
       gloss: w.gloss ?? '',
       docId: w.docId ?? null,
       createdAt: w.createdAt ?? nowMs,
+      // Flashcard grades ride the saved-word rows (additive payload — v2
+      // clients ignore the unknown fields; no new sync table).
+      grade: GRADES.includes(w.grade) ? w.grade : null,
+      gradedAt: typeof w.gradedAt === 'number' ? w.gradedAt : null,
     }));
     return setJSON(KEY_SAVED_WORDS, rows) && rows;
   }
 
   function addSavedWord(entry, nowMs = Date.now()) {
-    const words = getSavedWords().filter((w) => w.word !== entry.word);
-    words.unshift({ ...entry, createdAt: entry.createdAt ?? nowMs });
+    const existing = getSavedWords();
+    const prev = existing.find((w) => w.word === entry.word);
+    // Re-saving a graded word keeps its grade unless the entry overrides it.
+    const words = existing.filter((w) => w.word !== entry.word);
+    words.unshift({
+      word: entry.word,
+      lemma: entry.lemma ?? entry.word,
+      gloss: entry.gloss ?? '',
+      docId: entry.docId ?? null,
+      grade: GRADES.includes(entry.grade) ? entry.grade : (prev?.grade ?? null),
+      gradedAt: entry.gradedAt ?? (GRADES.includes(entry.grade) ? nowMs : (prev?.gradedAt ?? null)),
+      createdAt: entry.createdAt ?? nowMs,
+    });
     return setJSON(KEY_SAVED_WORDS, words) && words;
   }
 
   function removeSavedWord(word) {
     return setJSON(KEY_SAVED_WORDS, getSavedWords().filter((w) => w.word !== word));
+  }
+
+  /**
+   * Grade one saved word. grade: 'known' | 'not_known' | null (ungrade).
+   * @returns {Array|false} the updated rows, or false on an unknown word/grade
+   */
+  function setWordGrade(word, grade, nowMs = Date.now()) {
+    if (grade !== null && !GRADES.includes(grade)) return false;
+    const words = getSavedWords();
+    const row = words.find((w) => w.word === word);
+    if (!row) return false;
+    row.grade = grade;
+    row.gradedAt = grade ? nowMs : null;
+    return setJSON(KEY_SAVED_WORDS, words) && words;
+  }
+
+  /** Reset every flashcard grade to ungraded (the "Unknown all words" action). */
+  function resetAllGrades() {
+    const words = getSavedWords().map((w) => ({ ...w, grade: null, gradedAt: null }));
+    return setJSON(KEY_SAVED_WORDS, words) && words;
   }
 
   // --------------------------------------------------------------- settings
@@ -325,6 +366,8 @@ export function createStorage(storageImpl) {
     saveSavedWords,
     addSavedWord,
     removeSavedWord,
+    setWordGrade,
+    resetAllGrades,
     getSettings,
     saveSettings,
     // exposed for the sync layer and tests

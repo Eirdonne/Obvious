@@ -10,6 +10,7 @@ import { createReader, applySettingsTo } from './reader.js';
 import { createStorage, memoryStorage } from './storage.js';
 import { readSyncConfig } from './api/sync.js';
 import { panelToggle, anyPanelOpen } from './panels.js';
+import { deckFrom, statsFor } from './flashcards.js';
 
 const contentEl = document.getElementById('content');
 const tooltipEl = document.getElementById('tooltip');
@@ -43,7 +44,7 @@ const authCancel = document.getElementById('auth-cancel');
 const authMessage = document.getElementById('auth-message');
 
 const storage = createStorage(typeof localStorage !== 'undefined' ? localStorage : memoryStorage());
-const reader = createReader({ contentEl, tooltipEl, sidebarEl, translationEl, storage });
+const reader = createReader({ contentEl, tooltipEl, sidebarEl, translationEl, storage, onLocalWrite: mirror });
 
 function showEl(el, show) { el.hidden = !show; }
 
@@ -241,6 +242,7 @@ backBtn.addEventListener('click', () => {
     const pos = reader.position();
     storage.saveBookmark(reader.getDocId(), pos);
     storage.touchDoc(reader.getDocId(), { lastPage: pos.page });
+    mirror('bookmarks', reader.getDocId());
   }
   showHome();
 });
@@ -275,6 +277,7 @@ document.addEventListener('keydown', (e) => {
     togglePanel('settings', false);
     togglePanel('words', false);
   }
+  if (e.key === 'Escape' && !fcEl.hidden) closeFlashcards();
 });
 
 function syncSettingsPanel() {
@@ -299,9 +302,200 @@ settingsPanel.addEventListener('input', () => {
   storage.saveSettings({ lineHeight, fontFamily, readingInk, translationColumn, reflow });
   applySettingsTo(contentEl, storage.getSettings());
   reader.setTranslationColumn(translationColumn);
+  mirror('settings', 'all');
 });
 
-// ------------------------------------------------------ saved words panel
+// ------------------------------------------------------------- flashcards
+
+// Full-page view over the saved-word deck: flip to reveal, grade and
+// advance, reverse sides, reset everything. Grades live on saved-word
+// rows (D2) and mirror through the existing saved_words sync row.
+const fcEl = document.getElementById('flashcards');
+const fcStackEl = document.getElementById('fc-stack');
+const fcListEl = document.getElementById('fc-list');
+const fcCounterEl = document.getElementById('fc-counter');
+const fcReverseEl = document.getElementById('fc-reverse');
+const fcKnownBtn = document.getElementById('fc-known');
+const fcNotKnownBtn = document.getElementById('fc-not-known');
+const fcResetBtn = document.getElementById('fc-reset');
+const fcCloseBtn = document.getElementById('fc-close');
+const fcModeCardsBtn = document.getElementById('fc-mode-cards');
+const fcModeListBtn = document.getElementById('fc-mode-list');
+
+let fcDeck = [];
+let fcIndex = 0;
+let fcMode = 'cards'; // 'cards' | 'list'
+let fcReturn = 'home'; // view to restore on close: 'home' | 'empty' | 'reader'
+
+function openFlashcards() {
+  fcReturn = !homeEl.hidden ? 'home' : (!emptyEl.hidden ? 'empty' : 'reader');
+  fcIndex = 0;
+  fcReverseEl.checked = storage.getSettings().flashcardsReverse;
+  showEl(fcEl, true);
+  showEl(homeEl, false);
+  showEl(emptyEl, false);
+  showEl(contentEl, false);
+  renderFlashcards();
+}
+
+function closeFlashcards() {
+  showEl(fcEl, false);
+  if (fcReturn === 'reader') showReader();
+  else if (fcReturn === 'empty') showEmpty();
+  else showHome();
+}
+
+document.getElementById('flashcards-btn').addEventListener('click', () => {
+  togglePanel('words', false);
+  openFlashcards();
+});
+fcCloseBtn.addEventListener('click', closeFlashcards);
+
+function setFcMode(mode) {
+  fcMode = mode;
+  fcModeCardsBtn.classList.toggle('active', mode === 'cards');
+  fcModeListBtn.classList.toggle('active', mode === 'list');
+  renderFlashcards();
+}
+fcModeCardsBtn.addEventListener('click', () => setFcMode('cards'));
+fcModeListBtn.addEventListener('click', () => setFcMode('list'));
+
+fcReverseEl.addEventListener('change', () => {
+  // The reverse direction is a persisted reader setting (spec default:
+  // English front; the toggle keeps whichever side was chosen last).
+  storage.saveSettings({ flashcardsReverse: fcReverseEl.checked });
+  fcIndex = 0;
+  mirror('settings', 'all');
+  renderFlashcards();
+});
+
+function gradeCurrent(grade) {
+  const card = fcDeck[fcIndex];
+  if (!card) return;
+  storage.setWordGrade(card.word, grade);
+  mirror('saved_words', 'all');
+  advance();
+}
+
+function advance() {
+  fcIndex += 1;
+  renderFlashcards();
+}
+
+fcKnownBtn.addEventListener('click', () => gradeCurrent('known'));
+fcNotKnownBtn.addEventListener('click', () => gradeCurrent('not_known'));
+
+fcResetBtn.addEventListener('click', () => {
+  // Same destructive-confirm pattern as document deletion.
+  if (!confirm('Reset the grade of every saved word? This cannot be undone.')) return;
+  storage.resetAllGrades();
+  fcIndex = 0;
+  mirror('saved_words', 'all');
+  renderFlashcards();
+});
+
+function renderFlashcards() {
+  const words = storage.getSavedWords();
+  fcDeck = deckFrom(words, fcReverseEl.checked);
+  const s = statsFor(words);
+  fcIndex = Math.min(fcIndex, Math.max(0, fcDeck.length - 1));
+
+  fcCounterEl.textContent = fcDeck.length
+    ? `Card ${fcIndex + 1} of ${fcDeck.length} — ${s.toReview} to review · ${s.known} known`
+    : `0 to review · 0 known`;
+
+  fcStackEl.textContent = '';
+  fcStackEl.hidden = fcMode !== 'cards';
+  fcListEl.hidden = fcMode !== 'list';
+
+  if (!fcDeck.length) {
+    const p = document.createElement('p');
+    p.className = 'home-empty';
+    p.textContent = 'No saved words yet — click a word in the reader and press “Save word”.';
+    (fcMode === 'cards' ? fcStackEl : fcListEl).appendChild(p);
+    return;
+  }
+
+  if (fcMode === 'list') {
+    for (const w of words) {
+      const row = document.createElement('div');
+      row.className = 'fc-row';
+      const word = document.createElement('span');
+      word.className = 'fc-row-word';
+      word.textContent = w.word;
+      const gloss = document.createElement('span');
+      gloss.className = 'fc-row-gloss';
+      gloss.textContent = w.gloss || '';
+      const badge = document.createElement('span');
+      badge.className = `fc-badge ${w.grade ?? 'none'}`;
+      badge.textContent = w.grade === 'known' ? 'known' : w.grade === 'not_known' ? 'not known' : '—';
+      row.append(word, gloss, badge);
+      fcListEl.appendChild(row);
+    }
+    return;
+  }
+
+  if (fcIndex >= fcDeck.length) {
+    // Last card graded — summary replaces the stack.
+    const box = document.createElement('div');
+    box.className = 'fc-card';
+    const inner = document.createElement('div');
+    inner.className = 'fc-face';
+    const label = document.createElement('span');
+    label.className = 'fc-face-label';
+    label.textContent = 'Deck complete';
+    const text = document.createElement('span');
+    text.className = 'fc-face-text';
+    text.textContent = `${s.known} known · ${s.notKnown} not known · ${s.ungraded} ungraded`;
+    const again = document.createElement('button');
+    again.className = 'btn';
+    again.textContent = 'Review again';
+    again.addEventListener('click', () => { fcIndex = 0; renderFlashcards(); });
+    inner.append(label, text, again);
+    box.appendChild(inner);
+    fcStackEl.appendChild(box);
+    return;
+  }
+
+  const card = fcDeck[fcIndex];
+  const box = document.createElement('div');
+  box.className = 'fc-card';
+  const inner = document.createElement('div');
+  inner.className = 'fc-card-inner';
+
+  const frontFace = document.createElement('div');
+  frontFace.className = 'fc-face front';
+  const frontLabel = document.createElement('span');
+  frontLabel.className = 'fc-face-label';
+  frontLabel.textContent = fcReverseEl.checked ? 'Español' : 'English';
+  const frontText = document.createElement('span');
+  frontText.className = 'fc-face-text';
+  frontText.textContent = card.front;
+  frontFace.append(frontLabel, frontText);
+  if (card.glossMissing) {
+    const hint = document.createElement('span');
+    hint.className = 'fc-face-hint';
+    hint.textContent = 'No English gloss yet — look the word up in the reader to fill it in.';
+    frontFace.appendChild(hint);
+  }
+
+  const backFace = document.createElement('div');
+  backFace.className = 'fc-face back';
+  const backLabel = document.createElement('span');
+  backLabel.className = 'fc-face-label';
+  backLabel.textContent = fcReverseEl.checked ? 'English' : 'Español';
+  const backText = document.createElement('span');
+  backText.className = 'fc-face-text';
+  backText.textContent = card.back;
+  backFace.append(backLabel, backText);
+
+  inner.append(frontFace, backFace);
+  box.appendChild(inner);
+  box.addEventListener('click', () => box.classList.toggle('flipped'));
+  fcStackEl.appendChild(box);
+}
+
+// ------------------------------------------------------------- saved words panel
 
 function renderWordsPanel() {
   const list = document.getElementById('words-list');
@@ -340,6 +534,7 @@ function renderWordsPanel() {
     del.addEventListener('click', () => {
       storage.removeSavedWord(w.word);
       renderWordsPanel();
+      mirror('saved_words', 'all');
     });
     row.appendChild(del);
     list.appendChild(row);
@@ -416,19 +611,45 @@ authSignUp.addEventListener('click', async () => {
   authMessage.textContent = 'Check your email for the confirmation link, then sign in.';
 });
 
+// One sync instance for the session; created lazily at the first sign-in.
+let sync = null;
+
 async function runInitialSync() {
   if (!supabaseClient) return;
   try {
-    const { createSync } = await import('./api/sync.js');
-    const sync = createSync({ storage, supabase: supabaseClient });
+    if (!sync) {
+      const { createSync } = await import('./api/sync.js');
+      sync = createSync({ storage, supabase: supabaseClient });
+    }
     const { pushed, applied } = await sync.initialSync();
     console.info(`sync: pushed ${pushed}, applied ${applied}`);
     // Re-render whatever is on screen with the synced data.
     if (!homeEl.hidden) renderHomeList();
+    if (!fcEl.hidden) renderFlashcards();
+    if (panelState.words) renderWordsPanel();
   } catch (err) {
     console.error('sync failed:', err.message);
   }
 }
+
+// Mirror local writes to the cloud while signed in. v2 exported this path
+// but never called it — sign-in ran initialSync once and nothing else
+// ever pushed. Every local write below mirrors through here.
+function mirror(table, key) {
+  if (!sync || !currentUser) return;
+  sync.mirrorWrite(table, key).catch((err) => console.error('sync:', err.message));
+}
+
+// Reconnect: flush whatever queued while offline.
+window.addEventListener('online', () => {
+  if (!sync) return;
+  sync.setOnline(true);
+  if (!currentUser) return;
+  sync.flushQueue()
+    .then((n) => { if (n) console.info(`sync: flushed ${n} queued writes`); })
+    .catch((err) => console.error('sync flush failed:', err.message));
+});
+window.addEventListener('offline', () => { if (sync) sync.setOnline(false); });
 
 // ------------------------------------------------------------------ boot
 

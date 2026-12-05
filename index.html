@@ -73,8 +73,30 @@
   <aside id="words-panel" hidden>
     <button class="sidebar-close" id="words-close">×</button>
     <h2>Saved words</h2>
+    <button id="flashcards-btn" class="btn words-flashcards">Flashcards</button>
     <div id="words-list"></div>
   </aside>
+
+  <section id="flashcards" hidden>
+    <div class="fc-toolbar">
+      <button id="fc-close" class="btn">← Back</button>
+      <div class="fc-tabs">
+        <button id="fc-mode-cards" class="btn fc-tab active">Cards</button>
+        <button id="fc-mode-list" class="btn fc-tab">List</button>
+      </div>
+      <label class="fc-reverse" title="Show Spanish on the front">
+        <input type="checkbox" id="fc-reverse"> Spanish first
+      </label>
+    </div>
+    <p id="fc-counter"></p>
+    <div id="fc-stack"></div>
+    <div id="fc-list" hidden></div>
+    <div class="fc-actions">
+      <button id="fc-known" class="btn fc-grade fc-known">✓ Known</button>
+      <button id="fc-not-known" class="btn fc-grade fc-not-known">✗ Not known</button>
+      <button id="fc-reset" class="btn fc-reset">Unknown all words</button>
+    </div>
+  </section>
 
   <div id="progress" hidden>
     <span id="progress-text"></span>

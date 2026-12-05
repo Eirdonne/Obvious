@@ -24,6 +24,7 @@ export function createReader({
   translationEl,
   onStatus,
   storage = null,
+  onLocalWrite = null, // (table, key) — fired after local writes so app.js can mirror them
 }) {
   const dict = createDictionary({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
   const translator = createTranslator({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
@@ -296,11 +297,13 @@ export function createReader({
       pos,
       word: pos.split(':').pop(),
     })));
+    onLocalWrite?.('highlights', docId);
   }
 
   function saveWord({ word, lemma, gloss }) {
     if (!storage) return;
     storage.addSavedWord({ word, lemma, gloss, docId });
+    onLocalWrite?.('saved_words', 'all');
   }
 
   // ------------------------------------------------------- translation column

@@ -66,7 +66,11 @@ export function createSync({ storage, supabase = null, now = () => Date.now() } 
       }
       case 'saved_words': {
         const rows = storage.getSavedWords();
-        return rows.length ? [{ key: 'all', data: rows, updatedAt: rows[0].createdAt }] : [];
+        if (!rows.length) return [];
+        // updatedAt covers grades too: a grade write without any createdAt
+        // change still moves the row's conflict timestamp forward.
+        const gradedAt = Math.max(...rows.map((w) => w.gradedAt ?? 0));
+        return [{ key: 'all', data: rows, updatedAt: Math.max(rows[0].createdAt, gradedAt) }];
       }
       case 'settings': {
         const s = storage.getSettings();

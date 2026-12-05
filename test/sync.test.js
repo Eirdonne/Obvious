@@ -2,31 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSync, readSyncConfig, SYNC_TABLES } from '../js/api/sync.js';
 import { createStorage, memoryStorage } from '../js/storage.js';
-
-/** Minimal Supabase client mock: from(table).upsert(rows)/select() with captured rows. */
-function mockSupabase() {
-  const cloud = new Map(); // table → Map(key → row)
-  let failUpserts = false;
-  const client = {
-    from(table) {
-      if (!cloud.has(table)) cloud.set(table, new Map());
-      const rows = cloud.get(table);
-      return {
-        async upsert(items) {
-          if (failUpserts) return { error: new Error('network down') };
-          for (const item of items) rows.set(item.key, item);
-          return { error: null };
-        },
-        async select() {
-          return { data: [...rows.values()], error: null };
-        },
-      };
-    },
-    _cloud: cloud,
-    _failUpserts(v) { failUpserts = v; },
-  };
-  return client;
-}
+import { mockSupabase } from './helpers/sync-mock.js';
 
 function setup() {
   const storage = createStorage(memoryStorage());
