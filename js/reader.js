@@ -8,7 +8,7 @@
  * and a saved-words action.
  */
 
-import { tokenize, normalizeWord } from './tokenizer.js';
+import { tokenize, normalizeWord, occurrenceIndexOf } from './tokenizer.js';
 import { lemmatize } from './lemmatizer.js';
 import { identifyForm, fullTable, extractStem } from './conjugations/engine.js';
 import { createDictionary, tooltipParts } from './api/dictionary.js';
@@ -213,7 +213,19 @@ export function createReader({
     saveBtn.className = 'btn sidebar-save-word';
     saveBtn.textContent = '★ Save word';
     saveBtn.addEventListener('click', () => {
-      saveWord({ word, lemma, gloss: glossEl.textContent.trim(), docId });
+      // Capture the source paragraph (the sentence the word lives in) so the
+      // flashcard can show it. Only word-loaded views with a source span
+      // have one — related-word saves omit context (no source sentence).
+      let context;
+      let contextIndex;
+      if (span) {
+        const para = paragraphs[Number(span.dataset.para)];
+        if (typeof para === 'string') {
+          context = para;
+          contextIndex = occurrenceIndexOf(para, Number(span.dataset.wordIndex));
+        }
+      }
+      saveWord({ word, lemma, gloss: glossEl.textContent.trim(), docId, context, contextIndex });
       saveBtn.textContent = '★ Saved';
       saveBtn.disabled = true;
     });
@@ -355,9 +367,9 @@ export function createReader({
     onLocalWrite?.('highlights', docId);
   }
 
-  function saveWord({ word, lemma, gloss }) {
+  function saveWord({ word, lemma, gloss, context, contextIndex }) {
     if (!storage) return;
-    storage.addSavedWord({ word, lemma, gloss, docId });
+    storage.addSavedWord({ word, lemma, gloss, docId, context, contextIndex });
     onLocalWrite?.('saved_words', 'all');
   }
 

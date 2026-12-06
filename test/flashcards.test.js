@@ -82,8 +82,8 @@ test('deckFrom: English front by default, Spanish back', () => {
     { word: 'casa', gloss: 'house', grade: 'known' },
     { word: 'perro' }, // no gloss yet — Spanish on both sides
   ], false);
-  assert.deepEqual(deck[0], { word: 'casa', front: 'house', back: 'casa', grade: 'known', glossMissing: false });
-  assert.deepEqual(deck[1], { word: 'perro', front: 'perro', back: 'perro', grade: null, glossMissing: true });
+  assert.deepEqual(deck[0], { word: 'casa', front: 'house', back: 'casa', grade: 'known', glossMissing: false, context: null, contextIndex: 0 });
+  assert.deepEqual(deck[1], { word: 'perro', front: 'perro', back: 'perro', grade: null, glossMissing: true, context: null, contextIndex: 0 });
 });
 
 test('deckFrom reverse swaps the sides globally', () => {

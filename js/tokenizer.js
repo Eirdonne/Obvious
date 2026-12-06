@@ -35,6 +35,30 @@ export function tokenize(text) {
 }
 
 /**
+ * 0-based occurrence number of the word token at `wordIndex` (among word
+ * tokens) within `text`: how many prior word tokens share the same surface
+ * form, case-insensitively, up to and including itself.
+ *
+ * Used to remember which occurrence of a word in its paragraph was saved,
+ * so the flashcard context block can re-emphasize that exact one.
+ *
+ * @param {string} text paragraph text
+ * @param {number} wordIndex index among word tokens (a span's dataset.wordIndex)
+ * @returns {number} 0-based occurrence, or 0 when the index is out of range
+ */
+export function occurrenceIndexOf(text, wordIndex) {
+  const words = tokenize(text).filter((t) => t.type === 'word');
+  const at = words[wordIndex];
+  if (!at) return 0;
+  const norm = (w) => w.toLowerCase();
+  let n = 0;
+  for (let i = 0; i <= wordIndex && i < words.length; i++) {
+    if (norm(words[i].text) === norm(at.text)) n++;
+  }
+  return n - 1;
+}
+
+/**
  * Lowercase a word for lookup, stripping leading/trailing punctuation
  * and curly quotes that survive tokenization at word boundaries.
  * @param {string} word

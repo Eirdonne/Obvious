@@ -368,6 +368,17 @@ html, body {
   overflow-wrap: anywhere;
 }
 .fc-face-hint { font-size: 13px; color: var(--ink-soft); }
+/* Source sentence on the Spanish face — the saved occurrence bolds. */
+.fc-face-context {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-soft);
+  font-style: italic;
+  margin-top: 0.6rem;
+  max-width: 24rem;
+  line-height: 1.5;
+}
+.fc-face-context strong { color: var(--accent); font-style: normal; }
 .fc-face.back { transform: rotateY(180deg); }
 #fc-list {
   width: 100%;

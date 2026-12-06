@@ -10,7 +10,7 @@ import { createReader, applySettingsTo } from './reader.js';
 import { createStorage, memoryStorage } from './storage.js';
 import { readSyncConfig } from './api/sync.js';
 import { panelToggle, anyPanelOpen } from './panels.js';
-import { deckFrom, statsFor } from './flashcards.js';
+import { deckFrom, statsFor, emphasizeOccurrence } from './flashcards.js';
 import { progressFraction, statsForDoc, bookmarksByPage } from './dashboard.js';
 
 const contentEl = document.getElementById('content');
@@ -516,6 +516,21 @@ function renderFlashcards() {
   backText.className = 'fc-face-text';
   backText.textContent = card.back;
   backFace.append(backLabel, backText);
+
+  // Context sentence rides the Spanish face (front when reversed, back
+  // otherwise) with the saved occurrence bolded. Old saves without a
+  // context render unchanged.
+  if (card.context) {
+    const spanishFace = fcReverseEl.checked ? frontFace : backFace;
+    const block = document.createElement('span');
+    block.className = 'fc-face-context';
+    for (const seg of emphasizeOccurrence(card.context, card.word, card.contextIndex)) {
+      const node = document.createElement(seg.bold ? 'strong' : 'span');
+      node.textContent = seg.text;
+      block.appendChild(node);
+    }
+    spanishFace.appendChild(block);
+  }
 
   inner.append(frontFace, backFace);
   box.appendChild(inner);

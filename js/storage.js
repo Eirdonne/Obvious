@@ -358,6 +358,11 @@ export function createStorage(storageImpl) {
       // clients ignore the unknown fields; no new sync table).
       grade: GRADES.includes(w.grade) ? w.grade : null,
       gradedAt: typeof w.gradedAt === 'number' ? w.gradedAt : null,
+      // Source sentence captured at save time (v4, additive): the paragraph
+      // text plus the 0-based occurrence of the saved form within it. Cloud
+      // apply must carry both or locally captured contexts vanish.
+      context: typeof w.context === 'string' ? w.context : null,
+      contextIndex: typeof w.contextIndex === 'number' ? w.contextIndex : null,
     }));
     return setJSON(KEY_SAVED_WORDS, rows) && rows;
   }
@@ -375,6 +380,12 @@ export function createStorage(storageImpl) {
       grade: GRADES.includes(entry.grade) ? entry.grade : (prev?.grade ?? null),
       gradedAt: entry.gradedAt ?? (GRADES.includes(entry.grade) ? nowMs : (prev?.gradedAt ?? null)),
       createdAt: entry.createdAt ?? nowMs,
+      // Context is only overwritten when the save carries one — related-word
+      // saves (no source span) omit it and must not erase a previous capture.
+      context: typeof entry.context === 'string' ? entry.context : (prev?.context ?? null),
+      contextIndex: typeof entry.contextIndex === 'number'
+        ? entry.contextIndex
+        : (prev?.contextIndex ?? null),
     });
     return setJSON(KEY_SAVED_WORDS, words) && words;
   }
