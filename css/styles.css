@@ -284,6 +284,16 @@ html, body {
   font-size: 0.95rem;
 }
 
+/* The revealed table can outgrow the flex-sized stack; scroll the stack
+   instead of letting the card overflow under the action buttons. */
+#fc-stack:has(.fc-drill-table:not([hidden])) {
+  overflow-y: auto;
+  align-items: flex-start;
+}
+#fc-stack:has(.fc-drill-table:not([hidden])) .fc-card {
+  margin-block: auto;
+}
+
 /* -------------------------------------------------------------- tooltip */
 
 /* Fixed layer outside the scroll container — cursor-anchored. */
