@@ -10,6 +10,7 @@ import { createReader, applySettingsTo } from './reader.js';
 import { createStorage, memoryStorage } from './storage.js';
 import { readSyncConfig } from './api/sync.js';
 import { panelToggle, anyPanelOpen } from './panels.js';
+import { attachTts } from './tts.js';
 import { deckFrom, statsFor, emphasizeOccurrence } from './flashcards.js';
 import { progressFraction, statsForDoc, bookmarksByPage } from './dashboard.js';
 
@@ -45,6 +46,18 @@ const authMessage = document.getElementById('auth-message');
 
 const storage = createStorage(typeof localStorage !== 'undefined' ? localStorage : memoryStorage());
 const reader = createReader({ contentEl, tooltipEl, sidebarEl, storage, onLocalWrite: mirror });
+
+// Read-aloud (browser speech synthesis): Play/Stop + Pause/Resume in the
+// topbar, word highlighting with centered auto-scroll, word-click
+// repositioning while speaking. Stopped on doc switch, home, flashcards,
+// Escape and pagehide (the last one inside attachTts).
+const tts = attachTts({
+  reader,
+  contentEl,
+  playBtn: document.getElementById('tts-btn'),
+  pauseBtn: document.getElementById('tts-pause'),
+  unavailableEl: document.getElementById('tts-unavailable'),
+});
 
 function showEl(el, show) { el.hidden = !show; }
 
@@ -151,6 +164,7 @@ function openDoc(id, { resume }) {
 }
 
 function launchDoc(doc, position) {
+  tts.stop();
   reader.load(doc.paragraphs, { id: doc.id, pages: doc.pageOfPara ?? [] });
   reader.restorePosition(position);
   showReader();
@@ -262,6 +276,7 @@ pasteConfirm.addEventListener('click', () => {
 // ------------------------------------------------------- back / home nav
 
 function goHome() {
+  tts.stop();
   // Bookmark the position before leaving.
   if (reader.hasDocument() && reader.getDocId()) {
     const pos = reader.position();
@@ -303,6 +318,8 @@ wordsBtn.addEventListener('click', () => togglePanel('words', !panelState.words)
 settingsClose.addEventListener('click', () => togglePanel('settings', false));
 wordsClose.addEventListener('click', () => togglePanel('words', false));
 document.addEventListener('keydown', (e) => {
+  // Escape always stops read-aloud — speech never outlives its view.
+  if (e.key === 'Escape') tts.stop();
   if (e.key === 'Escape' && anyPanelOpen(panelState)) {
     togglePanel('settings', false);
     togglePanel('words', false);
@@ -355,6 +372,7 @@ let fcMode = 'cards'; // 'cards' | 'list'
 let fcReturn = 'home'; // view to restore on close: 'home' | 'empty' | 'reader'
 
 function openFlashcards() {
+  tts.stop();
   fcReturn = !homeEl.hidden ? 'home' : (!emptyEl.hidden ? 'empty' : 'reader');
   fcIndex = 0;
   fcReverseEl.checked = storage.getSettings().flashcardsReverse;

@@ -252,6 +252,18 @@ html, body {
   box-shadow: 0 2px 0 var(--accent-soft);
   border-bottom: 2px solid var(--accent);
 }
+/* Word currently being spoken by read-aloud. */
+.word.speaking {
+  background: var(--accent-soft);
+  box-shadow: 0 2px 0 var(--accent-soft);
+  border-bottom: 2px solid var(--accent);
+  border-radius: 2px;
+}
+.tts-unavailable {
+  font-size: 0.85rem;
+  color: #c96a6a;
+  white-space: nowrap;
+}
 
 /* -------------------------------------------------------------- tooltip */
 

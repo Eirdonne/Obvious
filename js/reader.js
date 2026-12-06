@@ -33,6 +33,7 @@ export function createReader({
   let settings = { ...defaultSettings() };
   let highlights = new Map(); // pos → true
   let wordIndexById = new Map(); // span → wordIndex within its paragraph
+  let wordClickHook = null; // set by app.js (TTS repositioning); runs after the sidebar opens
 
   // ------------------------------------------------------------- rendering
 
@@ -382,7 +383,11 @@ export function createReader({
   });
   contentEl.addEventListener('click', (e) => {
     const span = e.target.closest('.word');
-    if (span) openSidebar(span);
+    if (span) {
+      openSidebar(span);
+      // D1 — while speaking, the same click also moves the speech position.
+      wordClickHook?.(span);
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { hideSidebar(); hideTooltip(); }
@@ -408,6 +413,19 @@ export function createReader({
     applySettings,
     saveWord,
     toggleHighlight,
+    setWordClickHook(fn) { wordClickHook = fn; },
+    /** Paragraph texts of the loaded document (TTS chunking). */
+    getParagraphs: () => paragraphs,
+    /** Index of the first paragraph whose top is at/below the scroll
+     *  position — where Play starts reading. */
+    firstVisiblePara() {
+      const children = [...contentEl.children];
+      const scrollTop = contentEl.scrollTop;
+      for (let i = 0; i < children.length; i++) {
+        if (children[i].offsetTop >= scrollTop) return i;
+      }
+      return Math.max(0, children.length - 1);
+    },
     /** Current scroll position + page, for bookmarking. */
     position() {
       const scrollTop = contentEl.scrollTop;
