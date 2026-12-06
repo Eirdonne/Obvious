@@ -6,6 +6,7 @@ import {
   computeDocId,
   hashText,
   defaultSettings,
+  sweepTranslationCache,
   EXTRACTION_VERSION,
 } from '../js/storage.js';
 
@@ -103,7 +104,34 @@ test('settings merge over defaults and persist', () => {
   const s = store.getSettings();
   assert.equal(s.lineHeight, 2.2);
   assert.equal(s.fontFamily, 'sans');
-  assert.equal(s.translationColumn, false); // untouched default survives
+  assert.equal(s.translationColumn, undefined); // removed v4 default — stale keys are ignored
+});
+
+test('boot sweep removes orphaned lectura-translation:* cache keys', () => {
+  const shim = memoryStorage();
+  shim.setItem('lectura-translation:abc', '"hi"');
+  shim.setItem('lectura-translation:def', '"bye"');
+  shim.setItem('lectura-docs', '[]');
+  shim.setItem('lectura-saved-words', '[]');
+  const removed = sweepTranslationCache(shim);
+  assert.equal(removed, 2);
+  assert.equal(shim.getItem('lectura-translation:abc'), null);
+  assert.equal(shim.getItem('lectura-translation:def'), null);
+  assert.equal(shim.getItem('lectura-docs'), '[]');
+  assert.equal(shim.getItem('lectura-saved-words'), '[]');
+});
+
+test('createStorage sweeps translation cache keys at boot', () => {
+  const shim = memoryStorage();
+  shim.setItem('lectura-translation:xyz', '"cached"');
+  createStorage(shim);
+  assert.equal(shim.getItem('lectura-translation:xyz'), null);
+});
+
+test('sweepTranslationCache tolerates a null impl and throwing keys()', () => {
+  assert.equal(sweepTranslationCache(null), 0);
+  const throwing = { key() { throw new Error('blocked'); } };
+  assert.doesNotThrow(() => sweepTranslationCache(throwing));
 });
 
 test('storage works when the Storage impl throws (private mode)', () => {

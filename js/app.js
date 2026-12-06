@@ -17,7 +17,6 @@ const contentEl = document.getElementById('content');
 const tooltipEl = document.getElementById('tooltip');
 const sidebarEl = document.getElementById('sidebar');
 const emptyEl = document.getElementById('empty-state');
-const translationEl = document.getElementById('translation-column');
 const homeListEl = document.getElementById('home-list');
 const homeEl = document.getElementById('home');
 const pdfInput = document.getElementById('pdf-input');
@@ -45,7 +44,7 @@ const authCancel = document.getElementById('auth-cancel');
 const authMessage = document.getElementById('auth-message');
 
 const storage = createStorage(typeof localStorage !== 'undefined' ? localStorage : memoryStorage());
-const reader = createReader({ contentEl, tooltipEl, sidebarEl, translationEl, storage, onLocalWrite: mirror });
+const reader = createReader({ contentEl, tooltipEl, sidebarEl, storage, onLocalWrite: mirror });
 
 function showEl(el, show) { el.hidden = !show; }
 
@@ -318,7 +317,6 @@ function syncSettingsPanel() {
   document.getElementById('set-font-serif').checked = s.fontFamily === 'serif';
   document.getElementById('set-font-sans').checked = s.fontFamily === 'sans';
   document.getElementById('set-ink').value = s.readingInk || '#3a2f28';
-  document.getElementById('set-translation').checked = s.translationColumn;
   document.getElementById('set-reflow').checked = s.reflow;
 }
 
@@ -326,13 +324,11 @@ settingsPanel.addEventListener('input', () => {
   const lineHeight = parseFloat(document.getElementById('set-line-height').value);
   const fontFamily = document.getElementById('set-font-sans').checked ? 'sans' : 'serif';
   const readingInk = document.getElementById('set-ink').value;
-  const translationColumn = document.getElementById('set-translation').checked;
   const reflow = document.getElementById('set-reflow').checked;
   document.getElementById('set-line-height-val').textContent = lineHeight.toFixed(2);
 
-  storage.saveSettings({ lineHeight, fontFamily, readingInk, translationColumn, reflow });
+  storage.saveSettings({ lineHeight, fontFamily, readingInk, reflow });
   applySettingsTo(contentEl, storage.getSettings());
-  reader.setTranslationColumn(translationColumn);
   mirror('settings', 'all');
 });
 

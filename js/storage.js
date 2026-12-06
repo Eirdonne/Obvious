@@ -61,10 +61,36 @@ export function defaultSettings() {
     lineHeight: 1.85,
     fontFamily: 'serif', // 'serif' | 'sans'
     readingInk: '', // '' = theme default; otherwise any CSS color
-    translationColumn: false, // English column off by default
     reflow: false, // true restores v1 line-joining import behavior
     flashcardsReverse: false, // true = Spanish front, English back
   };
+}
+
+/**
+ * localStorage key prefix orphaned by the v4 removal of the English
+ * translation column. Boot sweeps these so dead cache rows don't rot.
+ */
+export const TRANSLATION_CACHE_PREFIX = 'lectura-translation:';
+
+/**
+ * Remove every `lectura-translation:*` key from a Storage-like impl.
+ * Pure over its input — exported for tests. Never throws on private mode.
+ * @param {Storage} storageImpl
+ */
+export function sweepTranslationCache(storageImpl) {
+  if (!storageImpl) return 0;
+  let removed = 0;
+  try {
+    // Iterate backwards: removing by index never skips a key.
+    for (let i = storageImpl.length - 1; i >= 0; i--) {
+      const key = storageImpl.key(i);
+      if (key && key.startsWith(TRANSLATION_CACHE_PREFIX)) {
+        storageImpl.removeItem(key);
+        removed++;
+      }
+    }
+  } catch { /* private mode / disabled — nothing to sweep */ }
+  return removed;
 }
 
 /**
@@ -73,6 +99,9 @@ export function defaultSettings() {
  */
 export function createStorage(storageImpl) {
   const mem = new Map(); // in-memory fallback when persistence is unavailable
+
+  // v4 removed the translation column; clear its dead cache keys once per boot.
+  sweepTranslationCache(storageImpl);
 
   function rawGet(key) {
     try {
@@ -424,5 +453,8 @@ export function memoryStorage() {
     setItem: (k, v) => map.set(k, String(v)),
     removeItem: (k) => map.delete(k),
     clear: () => map.clear(),
+    // Storage-interface surface for key enumeration (boot sweeps iterate).
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null,
   };
 }

@@ -215,9 +215,8 @@ html, body {
 }
 .empty-actions { margin-top: 1.4rem; display: flex; gap: 0.8rem; justify-content: center; }
 
-/* Two-column layout: Spanish (#content) and optional English column,
-   each scrolling independently. #content stays the Spanish scroller so
-   the v1 scroll save/restore keeps working. */
+/* Single-column layout: #content is the one scroller so the v1 scroll
+   save/restore keeps working. */
 #columns {
   display: flex;
   height: 100%;
@@ -239,22 +238,6 @@ html, body {
   text-align: justify;
   hyphens: auto;
 }
-
-#translation-column {
-  max-width: 38rem;
-  margin: 0 auto;
-  padding: 3rem 2rem 6rem;
-  font-size: 1.05rem;
-  line-height: var(--line-height, 1.85);
-  color: var(--ink-soft);
-  border-left: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-.translation-para { margin: 0 0 1.3em; }
-.translation-para.untranslated { opacity: 0.45; font-style: italic; }
-.translation-para.translating { opacity: 0.6; }
-.translation-para.translated { opacity: 1; color: var(--ink); }
-.translation-para.failed { color: #c96a6a; font-style: italic; }
 
 #content p { margin: 0 0 1.3em; }
 

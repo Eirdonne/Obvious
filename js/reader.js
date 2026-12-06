@@ -5,14 +5,13 @@
  *
  * v2 adds: stable token position identity (`docId:paraIndex:wordIndex`)
  * for highlights, settings application (line height / font family / ink),
- * an optional English translation column, and a saved-words action.
+ * and a saved-words action.
  */
 
 import { tokenize, normalizeWord } from './tokenizer.js';
 import { lemmatize } from './lemmatizer.js';
 import { identifyForm, fullTable, extractStem } from './conjugations/engine.js';
 import { createDictionary, tooltipParts } from './api/dictionary.js';
-import { createTranslator } from './api/translate.js';
 import { attachTooltip } from './tooltip.js';
 import { defaultSettings } from './storage.js';
 import { genderOf } from './data/gender.js';
@@ -22,13 +21,11 @@ export function createReader({
   contentEl,
   tooltipEl,
   sidebarEl,
-  translationEl,
   onStatus,
   storage = null,
   onLocalWrite = null, // (table, key) — fired after local writes so app.js can mirror them
 }) {
   const dict = createDictionary({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
-  const translator = createTranslator({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
   let paragraphs = [];
   let pageOfPara = [];
   let docId = null;
@@ -78,7 +75,6 @@ export function createReader({
     });
 
     contentEl.scrollTop = scrollSave;
-    renderTranslationColumn();
   }
 
   // ------------------------------------------------------------- settings
@@ -365,76 +361,6 @@ export function createReader({
     onLocalWrite?.('saved_words', 'all');
   }
 
-  // ------------------------------------------------------- translation column
-
-  let translationQueue = [];
-  let translating = new Set();
-
-  function renderTranslationColumn() {
-    if (!translationEl) return;
-    // The column exists in the DOM only when the setting is on.
-    translationEl.hidden = !settings.translationColumn;
-    translationEl.textContent = '';
-    translationQueue = [];
-    if (!settings.translationColumn) return;
-    paragraphs.forEach((para, i) => {
-      const p = document.createElement('p');
-      p.className = 'translation-para untranslated';
-      p.dataset.paraIndex = String(i);
-      p.textContent = '…';
-      translationEl.appendChild(p);
-      translationQueue.push(i);
-    });
-    if (settings.translationColumn) pumpTranslations();
-  }
-
-  /** Translate queued paragraphs, visible ones first (IntersectionObserver). */
-  function pumpTranslations() {
-    if (!translationEl || !settings.translationColumn) return;
-    const visible = new Set();
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) visible.add(Number(entry.target.dataset.paraIndex));
-        else visible.delete(Number(entry.target.dataset.paraIndex));
-      }
-      // Re-prioritize: visible paragraphs first.
-      translationQueue.sort((a, b) => (visible.has(b) ? 1 : 0) - (visible.has(a) ? 1 : 0));
-    }, { root: translationEl.closest('.column') || translationEl, rootMargin: '100px' });
-    for (const p of translationEl.children) observer.observe(p);
-
-    const tick = async () => {
-      while (translationQueue.length && settings.translationColumn) {
-        const i = translationQueue.shift();
-        if (translating.has(i)) continue;
-        translating.add(i);
-        const para = paragraphs[i];
-        const pEl = translationEl.querySelector(`[data-para-index="${i}"]`);
-        if (!pEl) continue;
-        pEl.className = 'translation-para translating';
-        pEl.textContent = '…';
-        const result = await translator.translate(para);
-        translating.delete(i);
-        if (!pEl.isConnected) continue;
-        if (result.status === 'ok') {
-          pEl.className = 'translation-para translated';
-          pEl.textContent = result.text;
-        } else if (result.status === 'rate_limited') {
-          pEl.className = 'translation-para untranslated';
-          pEl.textContent = 'try again shortly';
-          translationQueue.push(i); // retry later with backoff
-          await new Promise((r) => setTimeout(r, 1200));
-        } else if (result.status === 'not_found') {
-          pEl.className = 'translation-para failed';
-          pEl.textContent = 'translation unavailable';
-        } else {
-          pEl.className = 'translation-para failed';
-          pEl.textContent = 'translation unavailable';
-        }
-      }
-    };
-    tick();
-  }
-
   // -------------------------------------------------------------- events
 
   attachTooltip(tooltipEl, showTooltip, hideTooltip);
@@ -470,10 +396,6 @@ export function createReader({
     applySettings,
     saveWord,
     toggleHighlight,
-    setTranslationColumn(on) {
-      settings.translationColumn = on;
-      renderTranslationColumn();
-    },
     /** Current scroll position + page, for bookmarking. */
     position() {
       const scrollTop = contentEl.scrollTop;
