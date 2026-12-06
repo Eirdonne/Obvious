@@ -265,6 +265,25 @@ html, body {
   white-space: nowrap;
 }
 
+/* ------------------------------------------------------------ drill card */
+
+/* Drill card: prompt face + click-to-reveal conjugation table (reuses the
+   sidebar's conj-* classes, which are global). */
+.fc-card.fc-drill {
+  cursor: pointer;
+}
+.fc-drill-table {
+  margin-top: 0.75rem;
+  padding: 0 1rem 1rem;
+  width: 100%;
+  text-align: left;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}
+.fc-drill-table .conj-group h3 {
+  font-size: 0.95rem;
+}
+
 /* -------------------------------------------------------------- tooltip */
 
 /* Fixed layer outside the scroll container — cursor-anchored. */

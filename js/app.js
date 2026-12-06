@@ -12,6 +12,13 @@ import { readSyncConfig } from './api/sync.js';
 import { panelToggle, anyPanelOpen } from './panels.js';
 import { attachTts } from './tts.js';
 import { deckFrom, statsFor, emphasizeOccurrence } from './flashcards.js';
+import {
+  drillableVerbs,
+  buildDrillDeck,
+  drillAnswerRow,
+  markVerbsUnknown,
+} from './drill.js';
+import { fullTable, extractStem } from './conjugations/engine.js';
 import { progressFraction, statsForDoc, bookmarksByPage } from './dashboard.js';
 
 const contentEl = document.getElementById('content');
@@ -365,10 +372,13 @@ const fcResetBtn = document.getElementById('fc-reset');
 const fcCloseBtn = document.getElementById('fc-close');
 const fcModeCardsBtn = document.getElementById('fc-mode-cards');
 const fcModeListBtn = document.getElementById('fc-mode-list');
+const fcModeDrillBtn = document.getElementById('fc-mode-drill');
 
 let fcDeck = [];
 let fcIndex = 0;
-let fcMode = 'cards'; // 'cards' | 'list'
+let fcMode = 'cards'; // 'cards' | 'list' | 'drill'
+let drillDeck = []; // current drill session: one prompt per drillable verb
+let drillIndex = 0;
 let fcReturn = 'home'; // view to restore on close: 'home' | 'empty' | 'reader'
 
 function openFlashcards() {
@@ -401,10 +411,12 @@ function setFcMode(mode) {
   fcMode = mode;
   fcModeCardsBtn.classList.toggle('active', mode === 'cards');
   fcModeListBtn.classList.toggle('active', mode === 'list');
+  fcModeDrillBtn.classList.toggle('active', mode === 'drill');
   renderFlashcards();
 }
 fcModeCardsBtn.addEventListener('click', () => setFcMode('cards'));
 fcModeListBtn.addEventListener('click', () => setFcMode('list'));
+fcModeDrillBtn.addEventListener('click', () => setFcMode('drill'));
 
 fcReverseEl.addEventListener('change', () => {
   // The reverse direction is a persisted reader setting (spec default:
@@ -416,6 +428,17 @@ fcReverseEl.addEventListener('change', () => {
 });
 
 function gradeCurrent(grade) {
+  if (fcMode === 'drill') {
+    // Drill grades write the same grade/gradedAt fields as flashcards (D7):
+    // one grade per word, sync and stats come free.
+    const drill = drillDeck[drillIndex];
+    if (!drill) return;
+    storage.setWordGrade(drill.word, grade);
+    mirror('saved_words', 'all');
+    drillIndex += 1;
+    renderFlashcards();
+    return;
+  }
   const card = fcDeck[fcIndex];
   if (!card) return;
   storage.setWordGrade(card.word, grade);
@@ -432,6 +455,16 @@ fcKnownBtn.addEventListener('click', () => gradeCurrent('known'));
 fcNotKnownBtn.addEventListener('click', () => gradeCurrent('not_known'));
 
 fcResetBtn.addEventListener('click', () => {
+  if (fcMode === 'drill') {
+    // Same destructive-confirm pattern; drill verbs share flashcard grades (D7).
+    if (!confirm('Mark every drillable verb as not known? These grades are shared with the flashcards.')) return;
+    storage.saveSavedWords(markVerbsUnknown(storage.getSavedWords()));
+    drillDeck = [];
+    drillIndex = 0;
+    mirror('saved_words', 'all');
+    renderFlashcards();
+    return;
+  }
   // Same destructive-confirm pattern as document deletion.
   if (!confirm('Reset the grade of every saved word? This cannot be undone.')) return;
   storage.resetAllGrades();
@@ -441,6 +474,11 @@ fcResetBtn.addEventListener('click', () => {
 });
 
 function renderFlashcards() {
+  if (fcMode === 'drill') {
+    renderDrill();
+    return;
+  }
+  setDrillControlsEnabled(true);
   const words = storage.getSavedWords();
   fcDeck = deckFrom(words, fcReverseEl.checked);
   const s = statsFor(words);
@@ -553,6 +591,145 @@ function renderFlashcards() {
   inner.append(frontFace, backFace);
   box.appendChild(inner);
   box.addEventListener('click', () => box.classList.toggle('flipped'));
+  fcStackEl.appendChild(box);
+}
+
+// ------------------------------------------------------------- drill mode
+
+function setDrillControlsEnabled(on) {
+  fcKnownBtn.disabled = !on;
+  fcNotKnownBtn.disabled = !on;
+  fcResetBtn.disabled = !on;
+}
+
+/**
+ * Drill card: random saved verb + tense prompt, click reveals the full
+ * conjugation table (fullTable shape + conj-* CSS vocabulary), grading via
+ * the shared .fc-actions buttons (D7).
+ */
+function renderDrill() {
+  const words = storage.getSavedWords();
+  const pool = drillableVerbs(words);
+  const s = statsFor(words);
+  fcStackEl.textContent = '';
+  fcStackEl.hidden = false;
+  fcListEl.hidden = true;
+
+  if (!pool.length) {
+    // Honest empty state — controls disabled, no silent no-ops.
+    setDrillControlsEnabled(false);
+    fcCounterEl.textContent = `0 drillable verbs — ${s.known} known · ${s.notKnown} not known`;
+    const p = document.createElement('p');
+    p.className = 'home-empty';
+    p.textContent = 'No saved verbs to drill yet — save a verb from the reader sidebar, then come back.';
+    fcStackEl.appendChild(p);
+    return;
+  }
+  setDrillControlsEnabled(true);
+
+  if (drillIndex >= drillDeck.length) {
+    if (drillDeck.length) {
+      // Deck exhausted: every drillable verb has been shown this session.
+      const box = document.createElement('div');
+      box.className = 'fc-card';
+      const inner = document.createElement('div');
+      inner.className = 'fc-face';
+      const label = document.createElement('span');
+      label.className = 'fc-face-label';
+      label.textContent = 'Drill complete';
+      const text = document.createElement('span');
+      text.className = 'fc-face-text';
+      text.textContent = `${s.known} known · ${s.notKnown} not known`;
+      const again = document.createElement('button');
+      again.className = 'btn';
+      again.textContent = 'Shuffle again';
+      again.addEventListener('click', () => { drillDeck = []; drillIndex = 0; renderFlashcards(); });
+      inner.append(label, text, again);
+      box.appendChild(inner);
+      fcStackEl.appendChild(box);
+      return;
+    }
+    drillDeck = buildDrillDeck(words);
+    drillIndex = 0;
+  }
+
+  const card = drillDeck[drillIndex];
+  fcCounterEl.textContent = `Drill ${drillIndex + 1} of ${drillDeck.length} — ${s.known} known · ${s.notKnown} not known`;
+
+  const box = document.createElement('div');
+  box.className = 'fc-card fc-drill';
+  const inner = document.createElement('div');
+  inner.className = 'fc-face';
+
+  const label = document.createElement('span');
+  label.className = 'fc-face-label';
+  label.textContent = card.tenseLabel;
+
+  // Verb head with the dark-red stem treatment from the sidebar.
+  const text = document.createElement('span');
+  text.className = 'fc-face-text';
+  const { stem, suffix } = extractStem(card.lemma);
+  const stemEl = document.createElement('span');
+  stemEl.className = 'stem';
+  stemEl.textContent = stem;
+  const suffixEl = document.createElement('span');
+  suffixEl.textContent = suffix;
+  text.append(stemEl, suffixEl);
+
+  // Context sentence when the save carried one (same treatment as cards).
+  if (card.context) {
+    const block = document.createElement('span');
+    block.className = 'fc-face-context';
+    for (const seg of emphasizeOccurrence(card.context, card.word, card.contextIndex)) {
+      const node = document.createElement(seg.bold ? 'strong' : 'span');
+      node.textContent = seg.text;
+      block.appendChild(node);
+    }
+    inner.appendChild(block);
+  }
+
+  const hint = document.createElement('span');
+  hint.className = 'fc-face-hint';
+  hint.textContent = 'Click to reveal the conjugation';
+
+  // The answer: the full conjugation table, target tense's rows highlighted.
+  const tableWrap = document.createElement('div');
+  tableWrap.className = 'fc-drill-table';
+  tableWrap.hidden = true;
+  const conj = fullTable(card.lemma, null);
+  if (conj) {
+    for (const group of conj.groups) {
+      const g = document.createElement('div');
+      g.className = 'conj-group';
+      const h = document.createElement('h3');
+      h.textContent = group.name;
+      g.appendChild(h);
+      for (const row of group.rows) {
+        const r = document.createElement('div');
+        r.className = 'conj-row' + (row.label === card.tenseLabel ? ' highlighted' : '');
+        const lbl = document.createElement('span');
+        lbl.className = 'conj-label';
+        lbl.textContent = row.label;
+        const forms = document.createElement('span');
+        forms.className = 'conj-forms';
+        forms.textContent = (Array.isArray(row.forms) ? row.forms : [row.forms]).join(' · ');
+        r.append(lbl, forms);
+        g.appendChild(r);
+      }
+      tableWrap.appendChild(g);
+    }
+  } else {
+    tableWrap.textContent = 'No conjugation table available for this form.';
+  }
+
+  box.addEventListener('click', () => {
+    tableWrap.hidden = !tableWrap.hidden;
+    hint.textContent = tableWrap.hidden ? 'Click to reveal the conjugation' : 'Click to hide';
+  });
+
+  inner.append(label, text, hint);
+  box.appendChild(inner);
+  box.appendChild(tableWrap);
   fcStackEl.appendChild(box);
 }
 
