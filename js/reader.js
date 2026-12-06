@@ -5,14 +5,13 @@
  *
  * v2 adds: stable token position identity (`docId:paraIndex:wordIndex`)
  * for highlights, settings application (line height / font family / ink),
- * an optional English translation column, and a saved-words action.
+ * and a saved-words action.
  */
 
-import { tokenize, normalizeWord } from './tokenizer.js';
+import { tokenize, normalizeWord, occurrenceIndexOf } from './tokenizer.js';
 import { lemmatize } from './lemmatizer.js';
 import { identifyForm, fullTable, extractStem } from './conjugations/engine.js';
 import { createDictionary, tooltipParts } from './api/dictionary.js';
-import { createTranslator } from './api/translate.js';
 import { attachTooltip } from './tooltip.js';
 import { defaultSettings } from './storage.js';
 import { genderOf } from './data/gender.js';
@@ -22,13 +21,11 @@ export function createReader({
   contentEl,
   tooltipEl,
   sidebarEl,
-  translationEl,
   onStatus,
   storage = null,
   onLocalWrite = null, // (table, key) — fired after local writes so app.js can mirror them
 }) {
   const dict = createDictionary({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
-  const translator = createTranslator({ storage: typeof localStorage !== 'undefined' ? localStorage : null });
   let paragraphs = [];
   let pageOfPara = [];
   let docId = null;
@@ -36,6 +33,7 @@ export function createReader({
   let settings = { ...defaultSettings() };
   let highlights = new Map(); // pos → true
   let wordIndexById = new Map(); // span → wordIndex within its paragraph
+  let wordClickHook = null; // set by app.js (TTS repositioning); runs after the sidebar opens
 
   // ------------------------------------------------------------- rendering
 
@@ -78,7 +76,6 @@ export function createReader({
     });
 
     contentEl.scrollTop = scrollSave;
-    renderTranslationColumn();
   }
 
   // ------------------------------------------------------------- settings
@@ -217,7 +214,19 @@ export function createReader({
     saveBtn.className = 'btn sidebar-save-word';
     saveBtn.textContent = '★ Save word';
     saveBtn.addEventListener('click', () => {
-      saveWord({ word, lemma, gloss: glossEl.textContent.trim(), docId });
+      // Capture the source paragraph (the sentence the word lives in) so the
+      // flashcard can show it. Only word-loaded views with a source span
+      // have one — related-word saves omit context (no source sentence).
+      let context;
+      let contextIndex;
+      if (span) {
+        const para = paragraphs[Number(span.dataset.para)];
+        if (typeof para === 'string') {
+          context = para;
+          contextIndex = occurrenceIndexOf(para, Number(span.dataset.wordIndex));
+        }
+      }
+      saveWord({ word, lemma, gloss: glossEl.textContent.trim(), docId, context, contextIndex });
       saveBtn.textContent = '★ Saved';
       saveBtn.disabled = true;
     });
@@ -359,80 +368,10 @@ export function createReader({
     onLocalWrite?.('highlights', docId);
   }
 
-  function saveWord({ word, lemma, gloss }) {
+  function saveWord({ word, lemma, gloss, context, contextIndex }) {
     if (!storage) return;
-    storage.addSavedWord({ word, lemma, gloss, docId });
+    storage.addSavedWord({ word, lemma, gloss, docId, context, contextIndex });
     onLocalWrite?.('saved_words', 'all');
-  }
-
-  // ------------------------------------------------------- translation column
-
-  let translationQueue = [];
-  let translating = new Set();
-
-  function renderTranslationColumn() {
-    if (!translationEl) return;
-    // The column exists in the DOM only when the setting is on.
-    translationEl.hidden = !settings.translationColumn;
-    translationEl.textContent = '';
-    translationQueue = [];
-    if (!settings.translationColumn) return;
-    paragraphs.forEach((para, i) => {
-      const p = document.createElement('p');
-      p.className = 'translation-para untranslated';
-      p.dataset.paraIndex = String(i);
-      p.textContent = '…';
-      translationEl.appendChild(p);
-      translationQueue.push(i);
-    });
-    if (settings.translationColumn) pumpTranslations();
-  }
-
-  /** Translate queued paragraphs, visible ones first (IntersectionObserver). */
-  function pumpTranslations() {
-    if (!translationEl || !settings.translationColumn) return;
-    const visible = new Set();
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) visible.add(Number(entry.target.dataset.paraIndex));
-        else visible.delete(Number(entry.target.dataset.paraIndex));
-      }
-      // Re-prioritize: visible paragraphs first.
-      translationQueue.sort((a, b) => (visible.has(b) ? 1 : 0) - (visible.has(a) ? 1 : 0));
-    }, { root: translationEl.closest('.column') || translationEl, rootMargin: '100px' });
-    for (const p of translationEl.children) observer.observe(p);
-
-    const tick = async () => {
-      while (translationQueue.length && settings.translationColumn) {
-        const i = translationQueue.shift();
-        if (translating.has(i)) continue;
-        translating.add(i);
-        const para = paragraphs[i];
-        const pEl = translationEl.querySelector(`[data-para-index="${i}"]`);
-        if (!pEl) continue;
-        pEl.className = 'translation-para translating';
-        pEl.textContent = '…';
-        const result = await translator.translate(para);
-        translating.delete(i);
-        if (!pEl.isConnected) continue;
-        if (result.status === 'ok') {
-          pEl.className = 'translation-para translated';
-          pEl.textContent = result.text;
-        } else if (result.status === 'rate_limited') {
-          pEl.className = 'translation-para untranslated';
-          pEl.textContent = 'try again shortly';
-          translationQueue.push(i); // retry later with backoff
-          await new Promise((r) => setTimeout(r, 1200));
-        } else if (result.status === 'not_found') {
-          pEl.className = 'translation-para failed';
-          pEl.textContent = 'translation unavailable';
-        } else {
-          pEl.className = 'translation-para failed';
-          pEl.textContent = 'translation unavailable';
-        }
-      }
-    };
-    tick();
   }
 
   // -------------------------------------------------------------- events
@@ -444,7 +383,11 @@ export function createReader({
   });
   contentEl.addEventListener('click', (e) => {
     const span = e.target.closest('.word');
-    if (span) openSidebar(span);
+    if (span) {
+      openSidebar(span);
+      // D1 — while speaking, the same click also moves the speech position.
+      wordClickHook?.(span);
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { hideSidebar(); hideTooltip(); }
@@ -470,9 +413,18 @@ export function createReader({
     applySettings,
     saveWord,
     toggleHighlight,
-    setTranslationColumn(on) {
-      settings.translationColumn = on;
-      renderTranslationColumn();
+    setWordClickHook(fn) { wordClickHook = fn; },
+    /** Paragraph texts of the loaded document (TTS chunking). */
+    getParagraphs: () => paragraphs,
+    /** Index of the first paragraph whose top is at/below the scroll
+     *  position — where Play starts reading. */
+    firstVisiblePara() {
+      const children = [...contentEl.children];
+      const scrollTop = contentEl.scrollTop;
+      for (let i = 0; i < children.length; i++) {
+        if (children[i].offsetTop >= scrollTop) return i;
+      }
+      return Math.max(0, children.length - 1);
     },
     /** Current scroll position + page, for bookmarking. */
     position() {

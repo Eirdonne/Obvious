@@ -215,9 +215,8 @@ html, body {
 }
 .empty-actions { margin-top: 1.4rem; display: flex; gap: 0.8rem; justify-content: center; }
 
-/* Two-column layout: Spanish (#content) and optional English column,
-   each scrolling independently. #content stays the Spanish scroller so
-   the v1 scroll save/restore keeps working. */
+/* Single-column layout: #content is the one scroller so the v1 scroll
+   save/restore keeps working. */
 #columns {
   display: flex;
   height: 100%;
@@ -240,22 +239,6 @@ html, body {
   hyphens: auto;
 }
 
-#translation-column {
-  max-width: 38rem;
-  margin: 0 auto;
-  padding: 3rem 2rem 6rem;
-  font-size: 1.05rem;
-  line-height: var(--line-height, 1.85);
-  color: var(--ink-soft);
-  border-left: 1px solid var(--border);
-  background: var(--bg-panel);
-}
-.translation-para { margin: 0 0 1.3em; }
-.translation-para.untranslated { opacity: 0.45; font-style: italic; }
-.translation-para.translating { opacity: 0.6; }
-.translation-para.translated { opacity: 1; color: var(--ink); }
-.translation-para.failed { color: #c96a6a; font-style: italic; }
-
 #content p { margin: 0 0 1.3em; }
 
 .word {
@@ -268,6 +251,47 @@ html, body {
   background: var(--accent-soft);
   box-shadow: 0 2px 0 var(--accent-soft);
   border-bottom: 2px solid var(--accent);
+}
+/* Word currently being spoken by read-aloud. */
+.word.speaking {
+  background: var(--accent-soft);
+  box-shadow: 0 2px 0 var(--accent-soft);
+  border-bottom: 2px solid var(--accent);
+  border-radius: 2px;
+}
+.tts-unavailable {
+  font-size: 0.85rem;
+  color: #c96a6a;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ drill card */
+
+/* Drill card: prompt face + click-to-reveal conjugation table (reuses the
+   sidebar's conj-* classes, which are global). */
+.fc-card.fc-drill {
+  cursor: pointer;
+}
+.fc-drill-table {
+  margin-top: 0.75rem;
+  padding: 0 1rem 1rem;
+  width: 100%;
+  text-align: left;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}
+.fc-drill-table .conj-group h3 {
+  font-size: 0.95rem;
+}
+
+/* The revealed table can outgrow the flex-sized stack; scroll the stack
+   instead of letting the card overflow under the action buttons. */
+#fc-stack:has(.fc-drill-table:not([hidden])) {
+  overflow-y: auto;
+  align-items: flex-start;
+}
+#fc-stack:has(.fc-drill-table:not([hidden])) .fc-card {
+  margin-block: auto;
 }
 
 /* -------------------------------------------------------------- tooltip */
@@ -385,6 +409,17 @@ html, body {
   overflow-wrap: anywhere;
 }
 .fc-face-hint { font-size: 13px; color: var(--ink-soft); }
+/* Source sentence on the Spanish face — the saved occurrence bolds. */
+.fc-face-context {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-soft);
+  font-style: italic;
+  margin-top: 0.6rem;
+  max-width: 24rem;
+  line-height: 1.5;
+}
+.fc-face-context strong { color: var(--accent); font-style: normal; }
 .fc-face.back { transform: rotateY(180deg); }
 #fc-list {
   width: 100%;

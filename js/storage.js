@@ -61,10 +61,36 @@ export function defaultSettings() {
     lineHeight: 1.85,
     fontFamily: 'serif', // 'serif' | 'sans'
     readingInk: '', // '' = theme default; otherwise any CSS color
-    translationColumn: false, // English column off by default
     reflow: false, // true restores v1 line-joining import behavior
     flashcardsReverse: false, // true = Spanish front, English back
   };
+}
+
+/**
+ * localStorage key prefix orphaned by the v4 removal of the English
+ * translation column. Boot sweeps these so dead cache rows don't rot.
+ */
+export const TRANSLATION_CACHE_PREFIX = 'lectura-translation:';
+
+/**
+ * Remove every `lectura-translation:*` key from a Storage-like impl.
+ * Pure over its input — exported for tests. Never throws on private mode.
+ * @param {Storage} storageImpl
+ */
+export function sweepTranslationCache(storageImpl) {
+  if (!storageImpl) return 0;
+  let removed = 0;
+  try {
+    // Iterate backwards: removing by index never skips a key.
+    for (let i = storageImpl.length - 1; i >= 0; i--) {
+      const key = storageImpl.key(i);
+      if (key && key.startsWith(TRANSLATION_CACHE_PREFIX)) {
+        storageImpl.removeItem(key);
+        removed++;
+      }
+    }
+  } catch { /* private mode / disabled — nothing to sweep */ }
+  return removed;
 }
 
 /**
@@ -73,6 +99,9 @@ export function defaultSettings() {
  */
 export function createStorage(storageImpl) {
   const mem = new Map(); // in-memory fallback when persistence is unavailable
+
+  // v4 removed the translation column; clear its dead cache keys once per boot.
+  sweepTranslationCache(storageImpl);
 
   function rawGet(key) {
     try {
@@ -329,6 +358,11 @@ export function createStorage(storageImpl) {
       // clients ignore the unknown fields; no new sync table).
       grade: GRADES.includes(w.grade) ? w.grade : null,
       gradedAt: typeof w.gradedAt === 'number' ? w.gradedAt : null,
+      // Source sentence captured at save time (v4, additive): the paragraph
+      // text plus the 0-based occurrence of the saved form within it. Cloud
+      // apply must carry both or locally captured contexts vanish.
+      context: typeof w.context === 'string' ? w.context : null,
+      contextIndex: typeof w.contextIndex === 'number' ? w.contextIndex : null,
     }));
     return setJSON(KEY_SAVED_WORDS, rows) && rows;
   }
@@ -346,6 +380,12 @@ export function createStorage(storageImpl) {
       grade: GRADES.includes(entry.grade) ? entry.grade : (prev?.grade ?? null),
       gradedAt: entry.gradedAt ?? (GRADES.includes(entry.grade) ? nowMs : (prev?.gradedAt ?? null)),
       createdAt: entry.createdAt ?? nowMs,
+      // Context is only overwritten when the save carries one — related-word
+      // saves (no source span) omit it and must not erase a previous capture.
+      context: typeof entry.context === 'string' ? entry.context : (prev?.context ?? null),
+      contextIndex: typeof entry.contextIndex === 'number'
+        ? entry.contextIndex
+        : (prev?.contextIndex ?? null),
     });
     return setJSON(KEY_SAVED_WORDS, words) && words;
   }
@@ -424,5 +464,8 @@ export function memoryStorage() {
     setItem: (k, v) => map.set(k, String(v)),
     removeItem: (k) => map.delete(k),
     clear: () => map.clear(),
+    // Storage-interface surface for key enumeration (boot sweeps iterate).
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null,
   };
 }
