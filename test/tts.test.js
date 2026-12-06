@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   centerScrollTop,
   pickSpanishVoice,
+  availabilityUi,
   createSpeaker,
 } from '../js/tts.js';
 import { tokenize, nearestWordIndex, wordCharOffsets } from '../js/tokenizer.js';
@@ -95,6 +96,23 @@ test('centerScrollTop centers the spoken line and clamps at 0', () => {
   assert.equal(centerScrollTop(50, 20, 200), 0);    // negative clamps
   assert.equal(centerScrollTop(0, 20, 200), 0);
   assert.equal(centerScrollTop(10.4, 20, 200), 0);  // rounds, never negative
+});
+
+test('availabilityUi: absent speech or an idle empty voice inventory is unavailable', () => {
+  assert.deepEqual(availabilityUi({ hasSpeech: false, voiceCount: 0, sessionActive: false }),
+    { playDisabled: true, showMessage: true });
+  assert.deepEqual(availabilityUi({ hasSpeech: true, voiceCount: 0, sessionActive: false }),
+    { playDisabled: true, showMessage: true });
+  // Voices loaded — controls enabled, message hidden.
+  assert.deepEqual(availabilityUi({ hasSpeech: true, voiceCount: 3, sessionActive: false }),
+    { playDisabled: false, showMessage: false });
+});
+
+test('availabilityUi: a transient empty voices event mid-session never disables a running read-aloud', () => {
+  // Chrome refires voiceschanged with an empty list while reloading voices;
+  // a session that is already speaking keeps its controls.
+  assert.deepEqual(availabilityUi({ hasSpeech: true, voiceCount: 0, sessionActive: true }),
+    { playDisabled: false, showMessage: false });
 });
 
 test('pickSpanishVoice prefers es-es, then any es-*, else null', () => {

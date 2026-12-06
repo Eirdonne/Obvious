@@ -38,6 +38,21 @@ export function pickSpanishVoice(voices) {
   );
 }
 
+/**
+ * Availability decision for the read-aloud controls — pure (exported for
+ * tests). Unavailable only when speech synthesis is absent, or the voice
+ * inventory is genuinely empty while idle. Engines re-fire voiceschanged,
+ * sometimes with an empty list while voices reload — that transient must
+ * never disable a session that is already running, and arriving voices
+ * re-enable the controls after a slow first load.
+ *
+ * @returns {{playDisabled: boolean, showMessage: boolean}}
+ */
+export function availabilityUi({ hasSpeech, voiceCount, sessionActive }) {
+  const unavailable = !hasSpeech || (voiceCount === 0 && !sessionActive);
+  return { playDisabled: unavailable, showMessage: unavailable };
+}
+
 // --------------------------------------------------- queue state machine
 
 /**
@@ -252,7 +267,7 @@ export function attachTts({
   let highlighted = null;
   let speaker = null;
 
-  // Degraded state: no speech synthesis at all — visible message, Play dead.
+  // Degraded state: no speech synthesis — visible message, Play dead.
   function markUnavailable() {
     playBtn.disabled = true;
     if (unavailableEl) unavailableEl.hidden = false;
@@ -262,6 +277,20 @@ export function attachTts({
     try { voices = synth.getVoices(); } catch { voices = []; }
     const voice = pickSpanishVoice(voices);
     if (voice) playBtn.title = `Read aloud — ${voice.name}`;
+    return voices.length > 0;
+  }
+
+  // One availability decision per voices event (see availabilityUi): an
+  // empty blip mid-session leaves a running read-aloud alone; voices
+  // arriving late re-enable the controls.
+  function applyAvailability() {
+    const ui = availabilityUi({
+      hasSpeech,
+      voiceCount: voices.length,
+      sessionActive: !!speaker && speaker.getState() !== 'idle',
+    });
+    playBtn.disabled = ui.playDisabled;
+    if (unavailableEl) unavailableEl.hidden = !ui.showMessage;
   }
 
   if (!hasSpeech) {
@@ -270,8 +299,7 @@ export function attachTts({
     refreshVoices();
     synth.addEventListener?.('voiceschanged', () => {
       refreshVoices();
-      // voiceschanged fired and still zero voices — genuinely unavailable.
-      if (!voices.length) markUnavailable();
+      applyAvailability();
     });
   }
 
