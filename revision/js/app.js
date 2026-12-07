@@ -96,7 +96,7 @@ function renderToday() {
       }, entry.done ? '✓' : ''),
       el('div', { class: 'entry-body' },
         el('span', { class: 'entry-title' }, topic ? topic.name : 'Unknown topic'),
-        el('span', { class: 'entry-sub' }, topic ? topicLabel(topic.subjectId).split(' — ')[0] : '')),
+        el('span', { class: 'entry-sub' }, topic ? state.subjects.find((s) => s.id === topic.subjectId)?.name ?? '' : '')),
       el('button', {
         class: 'icon-btn',
         title: 'Remove from plan',
