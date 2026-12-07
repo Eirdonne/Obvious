@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Revision — study schedule</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">Revision</div>
+    <nav id="main-nav" aria-label="Main">
+      <button class="nav-btn active" data-view="today">Today</button>
+      <button class="nav-btn" data-view="plan">Plan</button>
+      <button class="nav-btn" data-view="subjects">Subjects</button>
+      <button class="nav-btn" data-view="exams">Exams</button>
+    </nav>
+    <div id="timer-pill" aria-label="Study timer">
+      <select id="timer-topic" title="Topic to study"></select>
+      <span id="timer-display" aria-live="off">00:00</span>
+      <button id="timer-start" class="btn btn-accent btn-sm">Start</button>
+      <button id="timer-pause" class="btn btn-sm" hidden>Pause</button>
+      <button id="timer-resume" class="btn btn-accent btn-sm" hidden>Resume</button>
+      <button id="timer-stop" class="btn btn-sm" hidden>Stop</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <!-- Today -->
+    <section id="view-today" class="view">
+      <div class="view-head">
+        <h2>Today <span id="today-date" class="date-label"></span></h2>
+      </div>
+      <div id="today-list" class="entry-list"></div>
+      <div id="today-empty" class="empty-state" hidden>
+        <p>Nothing planned for today.</p>
+        <p class="empty-hint">Schedule a topic from the <button class="link-btn" data-goto="plan">Plan</button> view — anything left unfinished rolls over to here.</p>
+      </div>
+    </section>
+
+    <!-- Plan -->
+    <section id="view-plan" class="view" hidden>
+      <div class="view-head">
+        <h2>Plan</h2>
+        <form id="plan-form" class="inline-form">
+          <select id="plan-topic" title="Topic" required></select>
+          <input type="date" id="plan-date" required>
+          <button type="submit" class="btn btn-accent btn-sm">Schedule</button>
+        </form>
+      </div>
+      <div id="plan-board" class="plan-board"></div>
+      <div id="plan-empty" class="empty-state" hidden>
+        <p>Nothing scheduled yet.</p>
+        <p class="empty-hint">Pick a topic and a date above to fill your week.</p>
+      </div>
+    </section>
+
+    <!-- Subjects -->
+    <section id="view-subjects" class="view" hidden>
+      <div class="view-head">
+        <h2>Subjects</h2>
+        <form id="subject-form" class="inline-form">
+          <input type="text" id="subject-name" placeholder="New subject name" aria-label="New subject name" required>
+          <button type="submit" class="btn btn-accent btn-sm">Add subject</button>
+        </form>
+      </div>
+      <div id="subjects-list"></div>
+      <div id="subjects-empty" class="empty-state" hidden>
+        <p>No subjects yet.</p>
+        <p class="empty-hint">Add your first subject above — then fill it with topics.</p>
+      </div>
+    </section>
+
+    <!-- Exams -->
+    <section id="view-exams" class="view" hidden>
+      <div class="view-head">
+        <h2>Exams</h2>
+        <form id="exam-form" class="inline-form">
+          <select id="exam-subject" title="Subject" required></select>
+          <input type="text" id="exam-name" placeholder="Exam name" aria-label="Exam name" required>
+          <input type="date" id="exam-date" required>
+          <button type="submit" class="btn btn-accent btn-sm">Add exam</button>
+        </form>
+      </div>
+      <div id="exam-list" class="entry-list"></div>
+      <div id="exams-empty" class="empty-state" hidden>
+        <p>No exams scheduled.</p>
+        <p class="empty-hint">Add an exam above to see a live countdown here.</p>
+      </div>
+      <div id="exams-past-wrap" hidden>
+        <h3 class="subhead">Past exams</h3>
+        <div id="exams-past" class="entry-list"></div>
+      </div>
+    </section>
+
+    <div id="storage-warning" class="alert alert-error" hidden>
+      Changes could not be saved to browser storage — they will be lost when this tab closes.
+    </div>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
